@@ -318,4 +318,41 @@ html, body {
   #console.mobile-open { display: block; }
   #console.hidden-console { display: none; }
   .console-fab { height: 34px; padding: 0 12px; font-size: 13px; border-radius: 10px; z-index: 61; }
+  #touch-controls { display: flex; }
+}
+
+/* ===================== 手机触屏操控条（v2.1）：左下 左移/右移 + 右下 推 ===================== */
+#touch-controls {
+  display: none;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 30;
+  height: 152px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  align-items: center; justify-content: space-between;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(4,6,16,0) 0%, rgba(4,6,16,0.86) 40%, #04060f 100%);
+}
+#touch-controls.tc-off { visibility: hidden; }
+.tc-group { display: flex; gap: 12px; pointer-events: auto; }
+.tc-btn {
+  pointer-events: auto;
+  border: 2px solid rgba(120, 160, 255, 0.45);
+  background: rgba(14, 24, 52, 0.92);
+  color: #e8eeff; font-family: inherit; font-weight: 800;
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; padding: 0; touch-action: none; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none; cursor: pointer;
+  transition: transform .06s ease, background .08s ease, border-color .08s ease, box-shadow .08s ease;
+}
+.tc-move { width: 104px; height: 92px; border-radius: 24px; }
+.tc-thrust { width: 116px; height: 116px; border-radius: 50%; border-color: rgba(255, 179, 71, 0.65); background: rgba(46, 30, 10, 0.92); }
+.tc-glyph { font-size: 30px; line-height: 1; }
+.tc-txt { font-size: 15px; letter-spacing: 2px; }
+.tc-move .tc-glyph { color: #7fd3ff; }
+.tc-thrust .tc-glyph { color: #ffb347; font-size: 32px; }
+.tc-btn.pressed { transform: scale(0.93); }
+.tc-move.pressed { background: rgba(24, 52, 96, 0.98); border-color: #7fd3ff; box-shadow: 0 0 22px rgba(127, 211, 255, 0.55); }
+.tc-thrust.pressed { background: rgba(92, 48, 8, 0.98); border-color: #ffb347; box-shadow: 0 0 26px rgba(255, 179, 71, 0.65); }
+.tc-btn.empty { opacity: 0.42; filter: grayscale(0.8); }
+
+@media (max-width: 820px) {
+  #touch-controls { display: flex; }
 }

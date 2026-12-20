@@ -1,4 +1,4 @@
-// 登陆月球 v2.0 · 养成进度：资源、部件升级、矿区解锁、采矿收益与本地存档
+// 登陆月球 v2.1 平移操控版 · 养成进度：资源、部件升级、矿区解锁、采矿收益与本地存档
 (function (root) {
   "use strict";
 
@@ -132,7 +132,8 @@
     return { ok: true, id: id, level: info.level + 1, cost: info.next };
   };
 
-  // 本局飞船属性：默认物理参数 + 各部件等级加成（矿区重力与燃料上限由 Game 合并）
+  // 本局飞船属性（v2.1 平移操控）：默认物理参数 + 各部件等级加成（矿区重力与燃料上限由 Game 合并）
+  // 引擎→主推推力/耗油；燃料舱→燃料上限；起落架→安全垂速/横速；稳定器→松开方向键后的横向自动阻尼；侧推喷口→平移加速度
   Progress.prototype.shipStats = function () {
     var cfg = this.cfg, p = cfg.physics, m = cfg.modifiers, lv = this.state.levels;
     var e = (lv.engine || 1) - 1, t = (lv.tank || 1) - 1, g = (lv.gear || 1) - 1;
@@ -143,11 +144,8 @@
       fuelMax: p.fuelMax + m.tankFuelPerLevel * t,
       safeMaxVy: p.safeMaxVy + m.gearVyPerLevel * g,
       safeMaxVx: p.safeMaxVx + m.gearVxPerLevel * g,
-      safeMaxAngleDeg: p.safeMaxAngleDeg + m.gearAnglePerLevel * g,
-      steadyDamp: p.steadyDamp * (1 + m.stabilizerPerLevel * st),
-      steadyVxDamp: p.steadyVxDamp * (1 + m.stabilizerPerLevel * st),
-      rcsAccel: p.rcsAccel + m.rcsAccelPerLevel * r,
-      rotateSpeed: p.rotateSpeed + m.rcsRotatePerLevel * r
+      strafeDamp: p.strafeDamp + m.stabilizerDampPerLevel * st,
+      strafeAccel: p.strafeAccel + m.rcsAccelPerLevel * r
     };
   };
 

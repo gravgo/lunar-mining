@@ -1,4 +1,4 @@
-// 登陆月球 v2.0 养成版 · 应用主控：界面渲染（船坞 / 矿区 / 结算）、操控输入、合成音效、调试台
+// 登陆月球 v2.1 平移操控版 · 应用主控：界面渲染（船坞 / 矿区 / 结算）、操控输入（键盘双通道 + 手机三键触屏）、合成音效、调试台
 (function () {
   "use strict";
   var cfg = window.LUNAR_CONFIG;
@@ -96,14 +96,17 @@
     crash: function () { this.noise(1.3, 0.62); this.tone(110, 0.8, "sawtooth", 0.3, 0); this.tone(55, 1.0, "sine", 0.34, 0.02); this.tone(40, 0.5, "square", 0.12, 0.16); this.tone(28, 0.6, "sine", 0.22, 0.3); }
   };
 
-  // ---------- 舞台等比缩放 ----------
+  // 舞台等比缩放；窄屏（手机）底部为触屏三键预留空间，舞台整体上移居中
+  var TOUCH_RESERVE = 152;
   function fitStage() {
     var wrap = $("stage-wrap");
     if (!wrap) return;
     var w = wrap.clientWidth, h = wrap.clientHeight;
-    var s = Math.min((w - 24) / 1080, (h - 24) / 1920);
+    var narrow = isNarrow();
+    var reserve = narrow ? TOUCH_RESERVE : 0;
+    var s = Math.min((w - 24) / 1080, (h - 24 - reserve) / 1920);
     if (!(s > 0)) s = 1;
-    $("stage-box").style.transform = "scale(" + s.toFixed(4) + ")";
+    $("stage-box").style.transform = "translateY(" + (-reserve / 2).toFixed(1) + "px) scale(" + s.toFixed(4) + ")";
   }
 
   // ---------- 界面切换 ----------
@@ -131,13 +134,13 @@
     }
     if (id === "tank") return "燃料上限 " + Math.round(p.fuelMax + m.tankFuelPerLevel * e);
     if (id === "gear") {
-      return "垂速≤" + Math.round(p.safeMaxVy + m.gearVyPerLevel * e) + " · 横速≤" + Math.round(p.safeMaxVx + m.gearVxPerLevel * e) + " · 倾角≤" + (p.safeMaxAngleDeg + m.gearAnglePerLevel * e).toFixed(1) + "°";
+      return "垂速≤" + Math.round(p.safeMaxVy + m.gearVyPerLevel * e) + " · 横速≤" + Math.round(p.safeMaxVx + m.gearVxPerLevel * e);
     }
     if (id === "stabilizer") {
-      return "回正 " + (p.steadyDamp * (1 + m.stabilizerPerLevel * e)).toFixed(1) + " · 阻尼 " + (p.steadyVxDamp * (1 + m.stabilizerPerLevel * e)).toFixed(1);
+      return "自动刹停 " + (p.strafeDamp + m.stabilizerDampPerLevel * e).toFixed(2) + " /s（松开方向键后横向衰减）";
     }
     if (id === "rcs") {
-      return "侧喷 " + Math.round(p.rcsAccel + m.rcsAccelPerLevel * e) + " px/s² · 转向 " + (p.rotateSpeed + m.rcsRotatePerLevel * e).toFixed(2) + " rad/s";
+      return "平移加速度 " + Math.round(p.strafeAccel + m.rcsAccelPerLevel * e) + " px/s² · 耗油 " + p.fuelStrafePerSec + "/s";
     }
     if (id === "drill") {
       return "矿石 +" + Math.round(m.drillOrePerLevel * e * 100) + "% · 月核零件 +" + Math.floor(e / m.drillPartsEvery);
@@ -163,6 +166,9 @@
       '<span class="stat-chip">引擎推力<b>' + Math.round(st.thrust) + '</b></span>' +
       '<span class="stat-chip">燃料上限<b>' + Math.round(st.fuelMax) + '</b></span>' +
       '<span class="stat-chip">安全垂速<b>≤' + Math.round(st.safeMaxVy) + '</b></span>' +
+      '<span class="stat-chip">安全横速<b>≤' + Math.round(st.safeMaxVx) + '</b></span>' +
+      '<span class="stat-chip">平移加速<b>' + Math.round(st.strafeAccel) + '</b></span>' +
+      '<span class="stat-chip">自动刹停<b>' + st.strafeDamp.toFixed(2) + '/s</b></span>' +
       '<span class="stat-chip">钻探加成<b>+' + drillPct + '%</b></span>';
 
     var html = "";
@@ -260,7 +266,7 @@
       ["剩余燃料", Math.round(r.fuelLeft) + " / " + Math.round(r.fuelMax)],
       ["垂直速度", r.vy.toFixed(0) + " px/s"],
       ["水平速度", r.vx.toFixed(0) + " px/s"],
-      ["倾角", r.angleDeg.toFixed(1) + "°"],
+      ["接地速度", Math.round(r.impactSpeed != null ? r.impactSpeed : Math.sqrt(r.vy * r.vy + r.vx * r.vx)) + " px/s"],
       ["落点偏差", Math.round(r.offset) + " px"]
     ];
     $("result-stats").innerHTML = cells.map(function (c) {
@@ -276,7 +282,7 @@
       hideScreens();
       ui.resultShown = false;
       sound.tick();
-      log("开始着陆：" + d.zoneName + "（种子 " + d.seed + "）· 方向键 / 按住左侧按钮操控");
+      log("开始着陆：" + d.zoneName + "（种子 " + d.seed + "）" + (d.restart ? " · 重开（不计成绩）" : "") + " · ← → 平移 / ↑ 空格 推");
     } else if (ev.type === "flying") {
       log("进入飞行阶段 · 剩余 " + cfg.physics.timeLimit + " 秒");
     } else if (ev.type === "land") {
@@ -419,27 +425,56 @@
   $("btn-hide-console").addEventListener("click", function () { setConsoleVisible(false); });
   $("btn-show-console").addEventListener("click", function () { setConsoleVisible(true); });
 
-  // ---------- 操控输入：键盘 + 按住画面左侧四按钮 ----------
-  var keys = { push: false, left: false, right: false, steady: false };
-  var pointerHold = [];
+  // ---------- 操控输入（v2.1）：键盘双通道（←/→ 或 A/D 平移，↑/空格 主推进，可同时按）+ 手机三键触屏（左下 左移/右移，右下 推） ----------
+  // 键盘：按下/抬起直接置位；触屏：每个按钮独立追踪 pointerId（多指同时按），短按补 120ms 脉冲，左右互斥
+  var PULSE_MS = 120;
+  var keys = { left: false, right: false, thrust: false };
+  var touchHold = { left: [], right: [], thrust: [] };   // [{ id, t0 }]
+  var pulseUntil = { left: 0, right: 0, thrust: 0 };
+  var touchBtns = { left: $("tc-left"), right: $("tc-right"), thrust: $("tc-thrust") };
+  var uiTouch = { visible: null };
 
   function keyAction(e) {
-    if (e.key === "ArrowUp" || e.key === " " || e.code === "Space" || e.key === "w" || e.key === "W") return "push";
+    if (e.key === "ArrowUp" || e.key === " " || e.code === "Space" || e.key === "w" || e.key === "W") return "thrust";
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") return "left";
     if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") return "right";
-    if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") return "steady";
     return null;
   }
 
+  function clearAllInputs() {
+    keys.left = keys.right = keys.thrust = false;
+    touchHold.left = []; touchHold.right = []; touchHold.thrust = [];
+    pulseUntil.left = pulseUntil.right = pulseUntil.thrust = 0;
+    ["left", "right", "thrust"].forEach(function (k) { if (touchBtns[k]) touchBtns[k].classList.remove("pressed"); });
+    if (game) game.setInput(null);
+  }
+
+  // R「重开本次着陆」：倒计时/着陆中可用；作废本局，不扣维修费、不计成绩、不加着陆次数，同矿区换新地形重开
+  function restartLanding() {
+    if (game.phase !== "COUNTDOWN" && game.phase !== "FLYING") return { ok: false, code: "not_running" };
+    clearAllInputs();
+    sound.ensure();
+    var r = game.restartRound();
+    if (r.ok) { sound.blip(); toast("已重开本次着陆（不计成绩、不扣维修费）"); log("重开本次着陆：" + game.zone().name + "（新种子 " + r.seed + "，不计成绩）"); }
+    return r;
+  }
+
   window.addEventListener("keydown", function (e) {
-    var tag = (document.activeElement && document.activeElement.tagName) || "";
-    if (e.key === "Enter") {
-      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "BUTTON") return;
-      if (ui.screen === "map") { startRound(); e.preventDefault(); }
-      else if (ui.screen === "result" && game.phase === "RESULT" && ui.resultShown) { startRound(); e.preventDefault(); }
+    var key = e.key;
+    if (key === "Enter") {
+      if (e.repeat) return;
+      e.preventDefault();
+      if (game.phase === "HANGAR") { sound.ensure(); sound.blip(); game.goMap(); }
+      else if (game.phase === "MAP") { startRound(); }
+      else if (game.phase === "RESULT" && ui.resultShown) { startRound(); }
       return;
     }
-    if (e.key === "Escape") {
+    if (key === "r" || key === "R") {
+      if (e.repeat) return;
+      if (game.phase === "COUNTDOWN" || game.phase === "FLYING") { restartLanding(); e.preventDefault(); }
+      return;
+    }
+    if (key === "Escape") {
       if (game.phase === "MAP" || game.phase === "RESULT" || game.phase === "HANGAR") game.goHangar();
       return;
     }
@@ -455,42 +490,74 @@
     var act = keyAction(e);
     if (act) keys[act] = false;
   });
-  window.addEventListener("blur", function () {
-    keys.push = keys.left = keys.right = keys.steady = false;
-    pointerHold = [];
-    renderer.pressedHotspot = null;
-  });
+  window.addEventListener("blur", clearAllInputs);
+  document.addEventListener("visibilitychange", function () { if (document.hidden) clearAllInputs(); });
 
-  canvas.addEventListener("pointerdown", function (e) {
-    if (game.phase !== "FLYING") return;
-    var pt = renderer.toLogical(e.clientX, e.clientY);
-    var cmd = renderer.hotspotAt(pt.x, pt.y, game);
-    if (!cmd) return;
-    e.preventDefault();
-    sound.ensure();
-    pointerHold = pointerHold.filter(function (h) { return h.id !== e.pointerId; });
-    pointerHold.push({ id: e.pointerId, cmd: cmd });
-    renderer.pressedHotspot = cmd;
-    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-  });
-  function releaseHotspot(e) {
-    pointerHold = pointerHold.filter(function (h) { return h.id !== e.pointerId; });
-    renderer.pressedHotspot = pointerHold.length ? pointerHold[pointerHold.length - 1].cmd : null;
-  }
-  canvas.addEventListener("pointerup", releaseHotspot);
-  canvas.addEventListener("pointercancel", releaseHotspot);
-  canvas.addEventListener("lostpointercapture", releaseHotspot);
-
-  function applyCommand() {
-    var cmd = null;
-    if (game.phase === "FLYING") {
-      if (keys.push) cmd = "push";
-      else if (keys.left) cmd = "left";
-      else if (keys.right) cmd = "right";
-      else if (keys.steady) cmd = "steady";
-      else if (pointerHold.length) cmd = pointerHold[pointerHold.length - 1].cmd;
+  // 触屏按钮：每键独立 pointerId，可多指同时按住（左移 + 推）；松手若按住不足 PULSE_MS 则补足脉冲
+  function touchCount(ch) { return touchHold[ch].length; }
+  function releaseTouch(ch, id) {
+    var list = touchHold[ch], now = performance.now();
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (list[i].id === id) {
+        var h = list[i];
+        list.splice(i, 1);
+        if (now - h.t0 < PULSE_MS) pulseUntil[ch] = Math.max(pulseUntil[ch], h.t0 + PULSE_MS);
+      }
     }
-    game.setCommand(cmd);
+    if (!list.length && touchBtns[ch]) touchBtns[ch].classList.remove("pressed");
+  }
+  function bindTouchButton(ch) {
+    var btn = touchBtns[ch];
+    if (!btn) return;
+    btn.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      if (game.phase !== "FLYING") return;
+      sound.ensure();
+      // 左右互斥：按下一侧时清掉另一侧
+      if (ch === "left" || ch === "right") {
+        var other = ch === "left" ? "right" : "left";
+        touchHold[other].forEach(function (h) { if (touchBtns[other]) touchBtns[other].classList.remove("pressed"); });
+        touchHold[other] = [];
+        pulseUntil[other] = 0;
+      }
+      touchHold[ch] = touchHold[ch].filter(function (h) { return h.id !== e.pointerId; });
+      touchHold[ch].push({ id: e.pointerId, t0: performance.now() });
+      pulseUntil[ch] = 0;
+      btn.classList.add("pressed");
+      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) { /* ignore */ } }
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    function up(e) { releaseTouch(ch, e.pointerId); }
+    btn.addEventListener("pointerup", up);
+    btn.addEventListener("pointercancel", up);
+    btn.addEventListener("lostpointercapture", up);
+    btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  }
+  bindTouchButton("left"); bindTouchButton("right"); bindTouchButton("thrust");
+
+  function channelActive(ch, now) {
+    if (keys[ch]) return true;
+    if (touchCount(ch) > 0) return true;
+    return now < pulseUntil[ch];
+  }
+  function applyInput(now) {
+    if (game.phase === "FLYING") {
+      var strafe = 0;
+      if (channelActive("left", now)) strafe = -1;
+      else if (channelActive("right", now)) strafe = 1;
+      game.setInput({ thrust: channelActive("thrust", now), strafe: strafe });
+    } else {
+      game.setInput(null);
+    }
+  }
+  // 手机触屏操控条：仅倒计时/着陆阶段显示（其余阶段隐藏，避免遮挡界面按钮）
+  function syncTouchBar() {
+    var bar = $("touch-controls");
+    if (!bar) return;
+    var show = (game.phase === "COUNTDOWN" || game.phase === "FLYING");
+    if (uiTouch.visible === show) return;
+    uiTouch.visible = show;
+    bar.classList.toggle("tc-off", !show);
   }
 
   // ---------- 调试台状态 ----------
@@ -503,7 +570,7 @@
     var txt = "阶段：" + ph + " · 矿区：" + (z.name || "-") + "\n矿石 " + s.ore + " · 月核零件 " + s.parts + " · 飞船评分 " + progress.score() + "/" + maxScore() + " · 着陆次数 " + s.runs;
     if (game.phase === "FLYING" && game.terrain) {
       var tele = game.telemetry();
-      txt += "\n燃料 " + Math.round(tele.fuel) + "/" + Math.round(tele.fuelMax) + " · 高度 " + Math.round(tele.height) + "px · 垂速 " + Math.round(tele.vy) + " · 横速 " + Math.round(tele.vx);
+      txt += "\n燃料 " + Math.round(tele.fuel) + "/" + Math.round(tele.fuelMax) + " · 高度 " + Math.round(tele.height) + "px · 垂速 " + Math.round(tele.vy) + " · 横速 " + Math.round(tele.vx) + " · 偏差 " + Math.round(tele.offset) + "px";
     }
     if (game.phase === "RESULT" && game.result) {
       txt += "\n本局：" + (game.result.success ? "成功 " + game.result.stars + " 星" : "失败（" + game.result.reasonText + "）");
@@ -520,14 +587,25 @@
   function frame(now) {
     var dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    applyCommand();
+    var now = performance.now();
+    applyInput(now);
+    syncTouchBar();
     if (game.phase === "COUNTDOWN" || game.phase === "FLYING" || game.phase === "RESULT") {
       game.tick(dt);
       renderer.draw(game, dt);
       var f = game.physics.flags;
       sound.setThrust(f.thrusting ? 1 : 0);
+      // 燃料耗尽时触屏按钮变灰提示
+      if (game.phase === "FLYING") {
+        var empty = game.physics.fuel <= 0;
+        ["left", "right", "thrust"].forEach(function (k) { if (touchBtns[k]) touchBtns[k].classList.toggle("empty", empty); });
+      } else {
+        ["left", "right", "thrust"].forEach(function (k) { if (touchBtns[k]) touchBtns[k].classList.remove("empty"); });
+      }
       if (game.phase === "RESULT" && !ui.resultShown && renderer.resultDelay <= 0) {
         ui.resultShown = true;
+        clearAllInputs();
+        syncTouchBar();
         showScreen("result");
         renderResult(game.result);
         updateConsoleStatus();
@@ -543,9 +621,9 @@
   // ---------- 对外接口（测试 / 调试） ----------
   window.LunarApp = {
     cfg: cfg, game: game, progress: progress, renderer: renderer, sound: sound,
-    startRound: startRound, showScreen: showScreen, renderHangar: renderHangar, renderMap: renderMap,
+    startRound: startRound, restartLanding: restartLanding, showScreen: showScreen, renderHangar: renderHangar, renderMap: renderMap,
     renderResult: renderResult, fitStage: fitStage, toast: toast, resetSave: resetSave,
-    toggleConsole: setConsoleVisible
+    toggleConsole: setConsoleVisible, touchBtns: touchBtns, keys: keys
   };
 
   // ---------- 启动 ----------
@@ -558,7 +636,8 @@
   window.addEventListener("orientationchange", function () { setTimeout(syncConsole, 150); });
   showScreen("hangar");
   updateConsoleStatus();
-  log("登陆月球 v2.0 养成版已就绪：在船坞升级飞船，然后选择矿区出发采矿");
+  log("登陆月球 v2.1 平移操控版已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键）");
+  syncTouchBar();
   // PWA：在 https 或 localhost 下注册 Service Worker（Electron 的 file:// 与局域网 http 不注册，不影响运行）
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     window.addEventListener("load", function () {

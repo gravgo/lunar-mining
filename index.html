@@ -133,6 +133,16 @@
           <div id="toast-layer"></div>
         </div>
       </div>
+
+      <!-- 手机触屏操控（v2.1）：左下「左移 / 右移」+ 右下「推」大圆键，可多指同时按住；仅倒计时/着陆阶段显示 -->
+      <div id="touch-controls" class="tc-off" aria-hidden="true">
+        <div class="tc-group">
+          <button id="tc-left" class="tc-btn tc-move" type="button" aria-label="左移"><span class="tc-glyph">◀</span><span class="tc-txt">左移</span></button>
+          <button id="tc-right" class="tc-btn tc-move" type="button" aria-label="右移"><span class="tc-glyph">▶</span><span class="tc-txt">右移</span></button>
+        </div>
+        <button id="tc-thrust" class="tc-btn tc-thrust" type="button" aria-label="主推进"><span class="tc-glyph">▲</span><span class="tc-txt">推</span></button>
+      </div>
+
       <button id="btn-show-console" class="console-fab hidden" title="显示调试台">调试台</button>
     </div>
 
@@ -140,8 +150,8 @@
     <aside id="console">
       <header class="console-brand">
         <div>
-          <div class="cb-title">登陆月球 v2.0</div>
-          <div class="cb-sub">养成版 · 调试台（不是玩法必需）</div>
+          <div class="cb-title">登陆月球 v2.1</div>
+          <div class="cb-sub">平移操控版 · 调试台（不是玩法必需）</div>
         </div>
         <button id="btn-hide-console" class="console-toggle" title="收起调试台">收起 ›</button>
       </header>
@@ -174,9 +184,10 @@
       <section class="panel">
         <div class="panel-title">操作说明</div>
         <div class="hint">
-          · 飞行中：方向键 ↑ / 空格 = 推，← → = 左 / 右，↓ / S = 稳；也可以按住画面左侧的「推 / 稳 / 左 / 右」按钮操控。<br/>
-          · 松开按键飞船自由下落；燃料耗尽后无法操作。<br/>
-          · 落进绿色着陆区且垂速、横速、倾角达标即采矿成功；三星拿满收益，撞坑 / 撞山 / 撞矿石堆 / 偏离着陆区都算失败并扣维修费。<br/>
+          · 电脑：飞行中按住 ← / → 或 A / D 左右平移，按住 ↑ / 空格 主推进减速，可同时按；Enter 开始 / 再来一局，R 重开本次着陆（不计成绩、不扣维修费）。<br/>
+          · 手机：倒计时 / 着陆阶段底部出现三键——左下「左移 / 右移」、右下「推」，两只手可同时按住。<br/>
+          · 松开后横向漂移会被稳定器自动刹停（可升级）；燃料耗尽后无法操作。飞船始终垂直，不再有倾角操控。<br/>
+          · 落进绿色着陆区且垂速、横速达标即采矿成功；三星拿满收益，撞坑 / 撞山 / 撞矿石堆 / 偏离着陆区都算失败并扣维修费。<br/>
           · 在船坞用矿石升级 6 个部件，提升飞船评分可解锁更高级矿区。
         </div>
       </section>

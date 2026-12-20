@@ -12,25 +12,7 @@
     panel: "rgba(9,14,32,0.82)", panelBorder: "rgba(120,160,255,0.28)"
   };
 
-  var CMD_META = {
-    push: { label: "主推进", glyph: "▲", color: "#ffb347" },
-    left: { label: "左转", glyph: "◀", color: "#7fd3ff" },
-    right: { label: "右转", glyph: "▶", color: "#7fd3ff" },
-    steady: { label: "稳定器", glyph: "●", color: "#7dffb0" }
-  };
-
-  // 四个可点热点（小摇杆四选项 / 主播端触屏热区）：同一份几何既用于绘制也用于命中检测
-  var HOTSPOT_LAYOUT = { x: 28, y: 436, w: 246, h: 108, gap: 14, order: ["push", "steady", "left", "right"] };
-  var HOTSPOT_TEXT = { push: "推", steady: "稳", left: "左", right: "右" };
-  var HOTSPOT_DESC = { push: "主推进", steady: "稳定器", left: "左倾", right: "右倾" };
-
-  function hotspotRect(index) {
-    return {
-      x: HOTSPOT_LAYOUT.x,
-      y: HOTSPOT_LAYOUT.y + index * (HOTSPOT_LAYOUT.h + HOTSPOT_LAYOUT.gap),
-      w: HOTSPOT_LAYOUT.w, h: HOTSPOT_LAYOUT.h
-    };
-  }
+  // v2.1 平移操控：操控状态由两通道输入 { thrust, strafe } 决定（画布不再绘制按键面板，触屏按钮为 DOM 层）
 
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -436,7 +418,7 @@
     ctx.fillText("着 陆 区", safe.center, sy - 110);
     ctx.font = "600 18px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillStyle = "rgba(89,240,160,0.8)";
-    ctx.fillText("垂速≤90 · 横速≤60 · 倾角≤8°", safe.center, sy - 74);
+    ctx.fillText("垂速≤" + Math.round(game.physics.params.safeMaxVy) + " · 横速≤" + Math.round(game.physics.params.safeMaxVx), safe.center, sy - 74);
   };
 
   // ---------- 绘制：飞船 ----------
@@ -484,7 +466,7 @@
 
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.rotate(p.angle);
+    ctx.rotate(p.tilt || 0); // 仅视觉倾斜（±5°），物理姿态恒垂直
 
     // 反推火焰（下方大喷）
     var thrustPower = (f.thrusting ? 1 : 0) + (f.burst ? 0.9 : 0);
@@ -512,9 +494,9 @@
       ctx.closePath();
       ctx.fill();
     }
-    // RCS 侧喷
-    if (f.rcsLeft) this._rcsJet(ctx, -34, 4, 1, t);
-    if (f.rcsRight) this._rcsJet(ctx, 34, 4, -1, t);
+    // 平移喷口（左移时右侧喷口向右喷气 → 反作用力向左；右移反之）
+    if (f.strafeLeft) this._rcsJet(ctx, 34, 4, -1, t);
+    if (f.strafeRight) this._rcsJet(ctx, -34, 4, 1, t);
 
     // 起落架
     ctx.strokeStyle = "#cfd6e4";
@@ -583,9 +565,9 @@
     ctx.fillStyle = "#ff5f5f";
     ctx.beginPath(); ctx.arc(22, -61, 4.5, 0, Math.PI * 2); ctx.fill();
 
-    // 稳定器环
-    if (f.steadying) {
-      ctx.strokeStyle = "rgba(125,255,176,0.7)";
+    // 稳定器自动阻尼环（松开方向键后自动刹停横向漂移）
+    if (f.damping) {
+      ctx.strokeStyle = "rgba(127,211,255,0.65)";
       ctx.lineWidth = 3;
       ctx.setLineDash([8, 6]);
       ctx.beginPath(); ctx.arc(0, 0, 66, 0, Math.PI * 2); ctx.stroke();
@@ -781,21 +763,26 @@
     }
     ctx.globalAlpha = 1;
 
-    // 当前操控横幅
+    // 当前操控横幅（并行双通道：左/右平移 + 主推进 可同时生效）
     if (game.phase === "FLYING") {
-      var act = game.command;
-      var meta = act ? CMD_META[act] : null;
-      var bw = 340, bh = 64, bx = 540 - bw / 2, by = 170;
+      var inp = game.input || { thrust: false, strafe: 0 };
+      var parts = [];
+      if (inp.strafe < 0) parts.push({ glyph: "◀", label: "左移", color: C.cyan });
+      if (inp.strafe > 0) parts.push({ glyph: "▶", label: "右移", color: C.cyan });
+      if (inp.thrust) parts.push({ glyph: "▲", label: "主推进", color: C.amber });
+      var label = parts.length ? parts.map(function (x) { return x.glyph + " " + x.label; }).join(" + ") : "松开 · 自由下落";
+      var accent = parts.length ? parts[0].color : "rgba(160,180,220,0.4)";
+      var bw = 400, bh = 64, bx = 540 - bw / 2, by = 170;
       ctx.fillStyle = "rgba(9,14,32,0.78)";
       roundRect(ctx, bx, by, bw, bh, 32); ctx.fill();
-      ctx.strokeStyle = meta ? meta.color : "rgba(160,180,220,0.4)";
+      ctx.strokeStyle = accent;
       ctx.lineWidth = 3;
       roundRect(ctx, bx, by, bw, bh, 32); ctx.stroke();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = meta ? meta.color : C.inkDim;
+      ctx.fillStyle = parts.length ? C.ink : C.inkDim;
       ctx.font = "800 32px 'PingFang SC','Microsoft YaHei',sans-serif";
-      ctx.fillText(meta ? (meta.glyph + " " + meta.label) : "松开 · 自由下落", 540, by + bh / 2 + 1);
+      ctx.fillText(label, 540, by + bh / 2 + 1);
       ctx.textBaseline = "alphabetic";
     }
 
@@ -876,10 +863,14 @@
     }
     var vyColor = Math.abs(tele.vy) <= tele.safeMaxVy ? C.green : (Math.abs(tele.vy) > tele.safeMaxVy * 1.8 ? C.red : C.yellow);
     var vxColor = Math.abs(tele.vx) <= tele.safeMaxVx ? C.green : (Math.abs(tele.vx) > tele.safeMaxVx * 1.8 ? C.red : C.yellow);
-    var angColor = Math.abs(tele.angleDeg) <= tele.safeMaxAngleDeg ? C.green : (Math.abs(tele.angleDeg) > tele.safeMaxAngleDeg * 2 ? C.red : C.yellow);
+    // 落点偏差格：带方向箭头（← 偏左 / → 偏右），在着陆区内为绿色
+    var off = tele.offset || 0;
+    var offArrow = off < -1 ? "← " : (off > 1 ? "→ " : "· ");
+    var offColor = tele.okPos ? C.green : (Math.abs(off) > (tele.safeHalf || 0) * 1.8 ? C.red : C.yellow);
+    var offUnit = "px · " + (tele.okPos ? "区内" : (off < 0 ? "偏左" : "偏右"));
     cell(286, "垂直速度", Math.round(tele.vy) + "", "px/s（≤" + Math.round(tele.safeMaxVy) + "）", null, vyColor);
     cell(486, "水平速度", Math.round(tele.vx) + "", "px/s（≤" + Math.round(tele.safeMaxVx) + "）", null, vxColor);
-    cell(686, "倾角", tele.angleDeg.toFixed(1) + "°", "≤" + tele.safeMaxAngleDeg.toFixed(1) + "°", null, angColor);
+    cell(686, "落点偏差", offArrow + Math.abs(Math.round(off)), offUnit, null, offColor);
     cell(876, "高度", Math.round(tele.height) + "", "px", null, C.ink);
 
     // 安全状态灯
@@ -896,71 +887,6 @@
     ctx.fillStyle = C.inkFaint;
     ctx.font = "500 16px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("状态灯", 1040, py0 + 134);
-
-    this._drawHotspots(game);
-  };
-
-  // ---------- 四按钮操控面板（按住按钮操控飞船，键盘方向键同样可用） ----------
-  Renderer.prototype._drawHotspots = function (game) {
-    if (game.phase !== "FLYING") return;
-    var ctx = this.ctx, t = this.time;
-    var pressed = this.pressedHotspot || null;
-    var effective = game.command;
-
-    // 标题与操作提示
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = C.ink;
-    ctx.font = "800 22px 'PingFang SC','Microsoft YaHei',sans-serif";
-    ctx.fillText("操控飞船", HOTSPOT_LAYOUT.x, HOTSPOT_LAYOUT.y - 52);
-    ctx.fillStyle = C.inkDim;
-    ctx.font = "600 18px 'PingFang SC','Microsoft YaHei',sans-serif";
-    ctx.fillText("按住按钮 或 方向键 ↑↓←→", HOTSPOT_LAYOUT.x, HOTSPOT_LAYOUT.y - 20);
-
-    for (var i = 0; i < HOTSPOT_LAYOUT.order.length; i++) {
-      var key = HOTSPOT_LAYOUT.order[i], km = CMD_META[key], r = hotspotRect(i);
-      var isActive = effective === key;
-      var isPressed = pressed === key;
-
-      ctx.fillStyle = (isActive || isPressed) ? "rgba(24,38,78,0.94)" : "rgba(9,14,32,0.80)";
-      roundRect(ctx, r.x, r.y, r.w, r.h, 22); ctx.fill();
-      ctx.strokeStyle = (isActive || isPressed) ? km.color : "rgba(120,160,255,0.32)";
-      ctx.lineWidth = (isActive || isPressed) ? 4 : 2.5;
-      roundRect(ctx, r.x, r.y, r.w, r.h, 22); ctx.stroke();
-
-      if (isPressed) {
-        var glow = 0.35 + 0.35 * Math.sin(t * 10);
-        ctx.globalAlpha = Math.max(0, glow);
-        ctx.strokeStyle = km.color;
-        ctx.lineWidth = 10;
-        roundRect(ctx, r.x + 5, r.y + 5, r.w - 10, r.h - 10, 18); ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = km.color;
-      ctx.font = "900 58px 'PingFang SC','Microsoft YaHei',sans-serif";
-      ctx.fillText(HOTSPOT_TEXT[key], r.x + 24, r.y + r.h / 2 + 2);
-
-      ctx.fillStyle = C.ink;
-      ctx.font = "800 25px 'PingFang SC','Microsoft YaHei',sans-serif";
-      ctx.fillText(km.glyph + " " + HOTSPOT_DESC[key], r.x + 98, r.y + 38);
-      ctx.fillStyle = isActive ? km.color : C.inkDim;
-      ctx.font = "700 21px 'PingFang SC','Microsoft YaHei',sans-serif";
-      ctx.fillText(isActive ? "生效中" : "按住", r.x + 98, r.y + 74);
-      ctx.textBaseline = "alphabetic";
-    }
-  };
-
-  // 逻辑坐标 → 热点指令；不在热点或非飞行阶段返回 null
-  Renderer.prototype.hotspotAt = function (x, y, game) {
-    if (!game || game.phase !== "FLYING") return null;
-    for (var i = 0; i < HOTSPOT_LAYOUT.order.length; i++) {
-      var r = hotspotRect(i);
-      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return HOTSPOT_LAYOUT.order[i];
-    }
-    return null;
   };
 
   // 客户端坐标（鼠标 / 触摸）→ 1080×1920 逻辑坐标
@@ -972,27 +898,17 @@
     };
   };
 
-  Renderer.prototype.getHotspots = function () {
-    var out = [];
-    for (var i = 0; i < HOTSPOT_LAYOUT.order.length; i++) {
-      var r = hotspotRect(i);
-      out.push({ cmd: HOTSPOT_LAYOUT.order[i], x: r.x, y: r.y, w: r.w, h: r.h });
-    }
-    return out;
-  };
-
-  // ---------- 危险预警与实时指令提示（观众钩子：告诉观众现在该刷什么） ----------
+  // ---------- 危险预警与实时提示（v2.1：无倾角，提示左右平移与主推进） ----------
   Renderer.prototype._dangerHint = function (game) {
     if (game.phase !== "FLYING") return null;
     var p = game.physics, tele = game.telemetry(), params = p.params;
-    var vy = Math.abs(p.vy), vx = Math.abs(p.vx), ang = Math.abs(p.angle) * 180 / Math.PI;
+    var vy = Math.abs(p.vy), vx = Math.abs(p.vx);
     var h = tele.height;
     var inSafeCol = Math.abs(p.x - game.terrain.safe.center) <= game.terrain.safe.width * 0.5;
     if (vy > params.safeMaxVy && h < 560) return { text: "下坠过快！按住「推」拉起", color: C.red, level: "red" };
-    if (ang > params.safeMaxAngleDeg && h < 460) return { text: "姿态歪了！按住「稳」回正", color: C.yellow, level: "yellow" };
-    if (vx > params.safeMaxVx && h < 460) return { text: "横移过快！按住「稳」稳住", color: C.yellow, level: "yellow" };
+    if (vx > params.safeMaxVx && h < 460) return { text: "横移过快！松开方向键 / 反向点按", color: C.yellow, level: "yellow" };
     if (!inSafeCol && h < 700) return { text: "还没对准着陆区！按「左 / 右」", color: C.cyan, level: "yellow" };
-    if (inSafeCol && h < 460 && vy <= params.safeMaxVy && ang <= params.safeMaxAngleDeg) return { text: "对准着陆区！慢落拿三星", color: C.safe, level: "green" };
+    if (inSafeCol && h < 460 && vy <= params.safeMaxVy) return { text: "对准着陆区！慢落拿三星", color: C.safe, level: "green" };
     return null;
   };
 
@@ -1056,7 +972,7 @@
     var zone = game.zone() || {};
     ctx.fillStyle = C.inkDim;
     ctx.font = "600 28px 'PingFang SC','Microsoft YaHei',sans-serif";
-    ctx.fillText("方向键 / 空格 或 按住左侧按钮操控：推 · 稳 · 左 · 右", W / 2, 950);
+    ctx.fillText("← → 平移飞船 · ↑ / 空格 主推进（手机：左下左移/右移 + 右下推）", W / 2, 950);
     ctx.fillText("矿区：" + (zone.name || "") + " · 重力 " + (zone.gravity || 130) + " px/s²", W / 2, 1000);
   };
 
@@ -1129,8 +1045,8 @@
           }
         }
       } else this.thrustAcc = 0;
-      if (f.rcsLeft || f.rcsRight) {
-        var side = f.rcsLeft ? 1 : -1;
+      if (f.strafeLeft || f.strafeRight) {
+        var side = f.strafeLeft ? 1 : -1;
         this.spawn(sp.x + side * 30, sp.y + 4, { color: "#bfe6ff", speed: 120, life: 0.35, gravity: 0, angle: side > 0 ? 0 : Math.PI, size: 4 });
       }
       if (f.autoSteady) {

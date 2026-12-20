@@ -1,4 +1,5 @@
-// 登陆月球 v2.0 · 飞船物理（2D 轻量）：重力、主推进、RCS 侧喷、姿态稳控、燃料、触地采样
+// 登陆月球 v2.1 · 飞船物理（2D 轻量）：重力、主推进（竖直向上）、左右平移喷口、稳定器自动阻尼、燃料、触地采样
+// 飞船姿态恒为垂直（无旋转操控，tilt 仅作视觉倾斜）；输入为并行双通道 { thrust: bool, strafe: -1|0|1 }
 // 支持按「飞船部件等级 + 矿区」注入本局参数（configure），默认使用 cfg.physics
 (function (root) {
   "use strict";
@@ -23,11 +24,12 @@
     this.y = typeof opts.y === "number" ? opts.y : 190;
     this.vx = typeof opts.vx === "number" ? opts.vx : 0;
     this.vy = typeof opts.vy === "number" ? opts.vy : 0;
-    this.angle = 0;
+    this.angle = 0; // 物理姿态恒定垂直
+    this.tilt = 0;  // 视觉倾斜（仅渲染，不影响物理与判定）
     this.fuelMax = typeof opts.fuelMax === "number" ? opts.fuelMax : p.fuelMax;
     this.fuel = typeof opts.fuel === "number" ? opts.fuel : this.fuelMax;
     this.time = 0;
-    this.flags = { thrusting: false, rcsLeft: false, rcsRight: false, steadying: false, autoSteady: false, burst: false, noFuel: false };
+    this.flags = { thrusting: false, strafeLeft: false, strafeRight: false, damping: false, autoSteady: false, burst: false, noFuel: false };
   };
 
   Physics.prototype._spend = function (amount) {
@@ -36,51 +38,52 @@
     return true;
   };
 
-  // 主步进：cmd 为当前操控指令（push/left/right/steady/null），mods 预留增益状态
-  Physics.prototype.step = function (dt, cmd, mods) {
+  // 输入规范化：非法输入按「无操作」处理
+  Physics.prototype._normInput = function (input) {
+    var inp = (input && typeof input === "object") ? input : {};
+    var strafe = (inp.strafe === -1 || inp.strafe === 1) ? inp.strafe : 0;
+    return { thrust: !!inp.thrust, strafe: strafe };
+  };
+
+  // 主步进：input = { thrust, strafe }；thrust 与 strafe 可同时生效；mods 预留增益状态
+  Physics.prototype.step = function (dt, input, mods) {
     mods = mods || {};
-    var p = this.params;
+    var p = this.params, inp = this._normInput(input);
     var ax = 0, ay = p.gravity;
     var f = this.flags;
-    f.thrusting = f.rcsLeft = f.rcsRight = f.steadying = f.autoSteady = f.burst = f.noFuel = false;
+    f.thrusting = f.strafeLeft = f.strafeRight = f.damping = f.autoSteady = f.burst = f.noFuel = false;
 
     var hasFuel = this.fuel > 0;
+    var damping = p.strafeDamp || 0;
 
-    if (cmd === "push") {
+    // 主推进：竖直向上（主推不改变横向速度）
+    if (inp.thrust) {
       if (hasFuel) {
         f.thrusting = true;
-        ax += p.thrust * Math.sin(this.angle);
-        ay -= p.thrust * Math.cos(this.angle);
+        ay -= p.thrust;
         this._spend(p.fuelPushPerSec * dt);
-      } else f.noFuel = true;
-    } else if (cmd === "left") {
+      } else {
+        f.noFuel = true;
+      }
+    }
+
+    // 左右平移：水平方向加速；松开后由稳定器被动阻尼自动刹停（不耗油）
+    if (inp.strafe !== 0) {
       if (hasFuel) {
-        f.rcsLeft = true;
-        this.angle = Math.max(-p.maxAngle, this.angle - p.rotateSpeed * dt);
-        ax -= p.rcsAccel;
-        this._spend(p.fuelRcsPerSec * dt);
-      } else f.noFuel = true;
-    } else if (cmd === "right") {
-      if (hasFuel) {
-        f.rcsRight = true;
-        this.angle = Math.min(p.maxAngle, this.angle + p.rotateSpeed * dt);
-        ax += p.rcsAccel;
-        this._spend(p.fuelRcsPerSec * dt);
-      } else f.noFuel = true;
-    } else if (cmd === "steady") {
-      if (hasFuel) {
-        f.steadying = true;
-        this.angle *= Math.exp(-p.steadyDamp * dt);
-        this.vx *= Math.exp(-p.steadyVxDamp * dt);
-        this._spend(p.fuelSteadyPerSec * dt);
-      } else f.noFuel = true;
+        if (inp.strafe < 0) f.strafeLeft = true; else f.strafeRight = true;
+        ax += inp.strafe * p.strafeAccel;
+        this._spend(p.fuelStrafePerSec * dt);
+      } else {
+        f.noFuel = true;
+      }
+    } else if (damping > 0 && Math.abs(this.vx) > 0.5) {
+      f.damping = true;
     }
 
     // 预留：自动稳姿 / 爆发反推（养成版当前玩法未启用）
     if (mods.autoSteady) {
       f.autoSteady = true;
-      this.angle *= Math.exp(-p.steadyDamp * dt);
-      this.vx *= Math.exp(-p.steadyVxDamp * dt);
+      this.vx *= Math.exp(-damping * dt);
     }
     if (mods.burst && this.vy > -40) {
       f.burst = true;
@@ -89,6 +92,8 @@
 
     this.vx += ax * dt;
     this.vy += ay * dt;
+    if (inp.strafe === 0 && damping > 0) this.vx *= Math.exp(-damping * dt);
+    if (Math.abs(this.vx) < 0.3 && inp.strafe === 0) this.vx = 0;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.time += dt;
@@ -98,6 +103,11 @@
     if (this.x > this.cfg.world.width - 28) { this.x = this.cfg.world.width - 28; if (this.vx > 0) this.vx = 0; }
     // 顶部软墙：连续主推时不让飞船飞出画面顶部
     if (this.y < 180) { this.y = 180; if (this.vy < 0) this.vy = 0; }
+
+    // 视觉倾斜：平移时轻微侧倾用于反馈，物理姿态始终为 0
+    var tiltTarget = (inp.strafe !== 0 && hasFuel) ? inp.strafe * (p.visualTilt != null ? p.visualTilt : 0.09) : 0;
+    this.tilt += (tiltTarget - this.tilt) * Math.min(1, dt * 10);
+    this.angle = 0;
     return f;
   };
 
@@ -135,18 +145,27 @@
     return h;
   };
 
-  // 高度/速度/倾角状态灯（阈值取本局生效参数：起落架升级会放宽）
+  // 高度 / 速度 / 落点偏差 / 状态灯（阈值取本局生效参数：起落架升级会放宽）
   Physics.prototype.telemetry = function (terrain) {
     var p = this.params;
-    var vAbs = Math.abs(this.vy), vxAbs = Math.abs(this.vx), angDeg = Math.abs(this.angle) * 180 / Math.PI;
-    var okV = vAbs <= p.safeMaxVy, okVx = vxAbs <= p.safeMaxVx, okA = angDeg <= p.safeMaxAngleDeg;
-    var level = (okV && okVx && okA) ? "green" : ((vAbs > p.safeMaxVy * 1.8 || vxAbs > p.safeMaxVx * 1.8 || angDeg > p.safeMaxAngleDeg * 2) ? "red" : "yellow");
+    var vAbs = Math.abs(this.vy), vxAbs = Math.abs(this.vx);
+    var okV = vAbs <= p.safeMaxVy, okVx = vxAbs <= p.safeMaxVx;
+    var offset = 0, half = 0, okPos = true;
+    if (terrain && terrain.safe) {
+      offset = this.x - terrain.safe.center;
+      half = terrain.safe.width / 2;
+      okPos = Math.abs(offset) <= half;
+    }
+    var danger = (vAbs > p.safeMaxVy * 1.8) || (vxAbs > p.safeMaxVx * 1.8);
+    var level = (okV && okVx && okPos) ? "green" : (danger ? "red" : "yellow");
     return {
       height: terrain ? Math.max(0, this.heightAboveGround(terrain)) : 0,
-      vy: this.vy, vx: this.vx, angleDeg: this.angle * 180 / Math.PI,
+      vy: this.vy, vx: this.vx,
       fuel: this.fuel, fuelMax: this.fuelMax,
-      okV: okV, okVx: okVx, okA: okA, level: level,
-      safeMaxVy: p.safeMaxVy, safeMaxVx: p.safeMaxVx, safeMaxAngleDeg: p.safeMaxAngleDeg
+      okV: okV, okVx: okVx, okPos: okPos,
+      offset: offset, safeHalf: half,
+      level: level,
+      safeMaxVy: p.safeMaxVy, safeMaxVx: p.safeMaxVx
     };
   };
 

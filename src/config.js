@@ -1,48 +1,44 @@
-// 登陆月球 · 全局配置（v2.0 养成版；与 config/game.json 同步维护；file:// 下无法 fetch，故内联）
+// 登陆月球 · 全局配置（v2.1 平移操控版；与 config/game.json 同步维护；file:// 下无法 fetch，故内联）
 (function (root) {
   "use strict";
   root.LUNAR_CONFIG = {
-    version: "2.0.0",
+    version: "2.1.0",
     meta: {
       title: "登陆月球",
       subtitle: "月面采矿养成",
       mode: "单机养成小游戏 / 2D 轻量物理",
-      notice: "v2.0 养成版：去掉弹幕与直播互动，改为「飞船养成 + 手动着陆采矿关卡」。进度自动保存在本机本地存储。"
+      notice: "v2.1 平移操控版：←/→（A/D）左右平移飞船，↑/空格 主推进减速，飞船自动保持垂直；Enter 开始 / 再来一局，R 重开本次着陆；手机端为左下「左移 / 右移」+ 右下「推」三键触屏。"
     },
     world: { width: 1080, height: 1920, groundBaseY: 1620, hudTop: 150 },
     physics: {
       gravity: 130,
       thrust: 620,
-      rcsAccel: 150,
-      rotateSpeed: 1.55,
-      maxAngle: 0.62,
+      strafeAccel: 220,
       fuelMax: 100,
       fuelPushPerSec: 11,
-      fuelRcsPerSec: 4,
-      fuelSteadyPerSec: 6,
-      steadyDamp: 6,
-      steadyVxDamp: 2.2,
+      fuelStrafePerSec: 4,
+      strafeDamp: 0.6,
+      visualTilt: 0.09,
       startX: 540,
       startVxRange: 24,
       timeLimit: 300,
       footHalfWidth: 34,
       shipHalfHeight: 44,
       safeMaxVy: 90,
-      safeMaxVx: 60,
-      safeMaxAngleDeg: 8
+      safeMaxVx: 60
     },
     starRules: {
-      three: { vy: 45, vx: 30, angleDeg: 4, offsetRatio: 0.35, minFuel: 15 },
-      two: { vy: 65, vx: 45, angleDeg: 6, offsetRatio: 0.6 }
+      three: { vy: 45, vx: 30, offsetRatio: 0.35, minFuel: 15 },
+      two: { vy: 65, vx: 45, offsetRatio: 0.6 }
     },
     startResources: { ore: 30, parts: 0 },
     partOrder: ["engine", "tank", "gear", "stabilizer", "rcs", "drill"],
     parts: {
       engine: { name: "引擎", desc: "主推进推力 +8%/级，主推耗油 -0.4/s/级" },
       tank: { name: "燃料舱", desc: "燃料上限 +25/级" },
-      gear: { name: "起落架", desc: "安全垂速 +5、横速 +4、倾角 +0.8°/级" },
-      stabilizer: { name: "稳定器", desc: "姿态回正与横向阻尼 +12%/级" },
-      rcs: { name: "侧推喷口", desc: "侧喷加速度 +15、转向角速度 +0.08/级" },
+      gear: { name: "起落架", desc: "着陆缓冲：安全垂速 +5、安全横速 +4/级" },
+      stabilizer: { name: "稳定器", desc: "自动稳姿：松开方向键后横向自动刹停，阻尼 +0.12/s/级" },
+      rcs: { name: "侧推喷口", desc: "左右平移加速度 +25/级" },
       drill: { name: "钻探机", desc: "矿石产量 +12%/级，每 3 级月核零件 +1" }
     },
     partMaxLevel: 6,
@@ -54,10 +50,8 @@
       tankFuelPerLevel: 25,
       gearVyPerLevel: 5,
       gearVxPerLevel: 4,
-      gearAnglePerLevel: 0.8,
-      stabilizerPerLevel: 0.12,
-      rcsAccelPerLevel: 15,
-      rcsRotatePerLevel: 0.08,
+      stabilizerDampPerLevel: 0.12,
+      rcsAccelPerLevel: 25,
       drillOrePerLevel: 0.12,
       drillPartsEvery: 3
     },
