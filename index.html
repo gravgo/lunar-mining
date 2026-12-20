@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob: file:; img-src * data: blob: file:; media-src * data: blob: file:; script-src * 'unsafe-inline' 'unsafe-eval' file:; style-src * 'unsafe-inline' file:" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#04060f" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="登陆月球" />
+  <meta name="application-name" content="登陆月球" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
+  <title>登陆月球 · 月面采矿养成</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="stage-wrap">
+      <div id="stage-box">
+        <canvas id="game" width="1080" height="1920"></canvas>
+        <div id="ui-layer">
+
+          <!-- ============ 船坞：飞船养成 ============ -->
+          <section id="screen-hangar" class="screen hidden">
+            <header class="topbar">
+              <div class="t-brand">
+                <div class="t-title">登陆月球</div>
+                <div class="t-sub">月面采矿 · 飞船养成</div>
+              </div>
+              <div class="res">
+                <div class="res-item"><span class="res-ico ore">◆</span><div class="res-txt"><b id="hangar-ore">0</b><small>矿石</small></div></div>
+                <div class="res-item"><span class="res-ico parts">✦</span><div class="res-txt"><b id="hangar-parts">0</b><small>月核零件</small></div></div>
+                <div class="res-item"><span class="res-ico score">★</span><div class="res-txt"><b id="hangar-score">6</b><small>飞船评分</small></div></div>
+              </div>
+            </header>
+
+            <div class="hangar-body">
+              <div class="ship-card">
+                <div class="ship-visual">
+                  <svg viewBox="0 0 220 300" width="300" height="410" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="rkBody" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#fff6d6"/><stop offset="0.45" stop-color="#ffd45c"/>
+                        <stop offset="0.8" stop-color="#f0a92c"/><stop offset="1" stop-color="#c98215"/>
+                      </linearGradient>
+                      <linearGradient id="rkFlame" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0" stop-color="#ffffff"/><stop offset="0.3" stop-color="#ffd45c"/>
+                        <stop offset="0.7" stop-color="#ff7a1a"/><stop offset="1" stop-color="#ff7a1a" stop-opacity="0"/>
+                      </linearGradient>
+                      <radialGradient id="rkGlow" cx="0.5" cy="0.5" r="0.5">
+                        <stop offset="0" stop-color="#ffd45c" stop-opacity="0.45"/><stop offset="1" stop-color="#ffd45c" stop-opacity="0"/>
+                      </radialGradient>
+                    </defs>
+                    <circle cx="110" cy="130" r="108" fill="url(#rkGlow)" opacity="0.55"/>
+                    <path d="M84 232 Q110 302 136 232 Z" fill="url(#rkFlame)"/>
+                    <path d="M98 232 Q110 272 122 232 Z" fill="#ffffff" opacity="0.85"/>
+                    <line x1="68" y1="196" x2="30" y2="270" stroke="#c3c9d6" stroke-width="7" stroke-linecap="round"/>
+                    <ellipse cx="30" cy="272" rx="18" ry="7" fill="#e8eeff"/>
+                    <line x1="152" y1="196" x2="190" y2="270" stroke="#c3c9d6" stroke-width="7" stroke-linecap="round"/>
+                    <ellipse cx="190" cy="272" rx="18" ry="7" fill="#e8eeff"/>
+                    <line x1="110" y1="196" x2="110" y2="244" stroke="#9aa4b8" stroke-width="6" stroke-linecap="round"/>
+                    <path d="M72 118 L28 204 L72 194 Z" fill="#ff9a3c" stroke="#ffd15c" stroke-width="3"/>
+                    <path d="M148 118 L192 204 L148 194 Z" fill="#ff9a3c" stroke="#ffd15c" stroke-width="3"/>
+                    <path d="M92 198 L128 198 L122 236 L98 236 Z" fill="#5a6275" stroke="#8d95a8" stroke-width="3"/>
+                    <path d="M110 22 C152 62 162 124 152 202 L68 202 C58 124 68 62 110 22 Z" fill="url(#rkBody)" stroke="#fff6d6" stroke-width="4"/>
+                    <rect x="74" y="158" width="72" height="9" rx="4" fill="#b87814"/>
+                    <circle cx="110" cy="106" r="28" fill="#0b1a36" stroke="#7fd3ff" stroke-width="7"/>
+                    <circle cx="110" cy="106" r="19" fill="#173a6e"/>
+                    <path d="M94 96 Q104 84 120 92" stroke="#bfe9ff" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.85"/>
+                    <line x1="110" y1="24" x2="110" y2="4" stroke="#c3c9d6" stroke-width="4" stroke-linecap="round"/>
+                    <circle cx="110" cy="4" r="6" fill="#ff5f6e"/>
+                  </svg>
+                </div>
+                <div class="ship-info">
+                  <div class="ship-level" id="ship-level">登月舱 Lv.1</div>
+                  <div class="ship-tagline">收集矿石 · 强化飞船 · 征服更危险的月面矿区</div>
+                  <div class="ship-stats" id="ship-stats"></div>
+                </div>
+              </div>
+
+              <div class="section-title">飞船部件<span class="muted">消耗矿石升级，4 级起还需要月核零件</span></div>
+              <div id="parts-grid" class="parts-grid"></div>
+
+              <div class="hangar-actions">
+                <button id="btn-go-map" class="btn big primary">选择矿区 · 出发采矿 →</button>
+                <button id="btn-reset" class="btn ghost">重置存档</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============ 矿区选择 ============ -->
+          <section id="screen-map" class="screen hidden">
+            <header class="topbar">
+              <div class="t-brand">
+                <div class="t-title">选择矿区</div>
+                <div class="t-sub">越危险的矿区，产出越丰厚</div>
+              </div>
+              <div class="res">
+                <div class="res-item"><span class="res-ico ore">◆</span><div class="res-txt"><b id="map-ore">0</b><small>矿石</small></div></div>
+                <div class="res-item"><span class="res-ico parts">✦</span><div class="res-txt"><b id="map-parts">0</b><small>月核零件</small></div></div>
+                <div class="res-item"><span class="res-ico score">★</span><div class="res-txt"><b id="map-score">6</b><small>飞船评分</small></div></div>
+              </div>
+            </header>
+            <div class="map-body">
+              <div class="screen-sub">成功着陆按星级得矿石与月核零件（首通额外 +50% 矿石）；失败需付维修费。</div>
+              <div id="zone-list" class="zone-list"></div>
+              <div class="map-actions">
+                <button id="btn-back-hangar" class="btn big ghost">← 返回船坞</button>
+                <button id="btn-launch" class="btn big primary">出发采矿</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============ 结算 ============ -->
+          <section id="screen-result" class="screen hidden">
+            <div class="result-card" id="result-card">
+              <div class="result-title" id="result-title">采矿成功</div>
+              <div class="stars" id="result-stars">★★★</div>
+              <div class="result-sub" id="result-sub"></div>
+              <div class="reward-box" id="result-rewards"></div>
+              <div class="stats-grid" id="result-stats"></div>
+              <div class="result-actions">
+                <button id="btn-again" class="btn big primary">再来一次</button>
+                <button id="btn-result-hangar" class="btn big">返回船坞升级</button>
+              </div>
+            </div>
+          </section>
+
+          <div id="toast-layer"></div>
+        </div>
+      </div>
+      <button id="btn-show-console" class="console-fab hidden" title="显示调试台">调试台</button>
+    </div>
+
+    <!-- ============ 右侧开发/调试台 ============ -->
+    <aside id="console">
+      <header class="console-brand">
+        <div>
+          <div class="cb-title">登陆月球 v2.0</div>
+          <div class="cb-sub">养成版 · 调试台（不是玩法必需）</div>
+        </div>
+        <button id="btn-hide-console" class="console-toggle" title="收起调试台">收起 ›</button>
+      </header>
+
+      <section class="panel">
+        <div class="panel-title">当前状态</div>
+        <div class="status-line" id="status-line">船坞</div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">快捷操作</div>
+        <div class="row btns">
+          <button id="dev-start" class="btn primary">开始当前矿区</button>
+          <button id="dev-map" class="btn">矿区选择</button>
+          <button id="dev-hangar" class="btn">返回船坞</button>
+          <button id="btn-sound" class="btn">音效：开</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">体验加速（调试）</div>
+        <div class="row btns">
+          <button id="dev-ore" class="btn">矿石 +100</button>
+          <button id="dev-parts" class="btn">月核零件 +5</button>
+          <button id="dev-reset" class="btn">重置存档</button>
+        </div>
+        <div class="hint">只用于演示与测试快速体验升级节奏，不影响正常玩法数值。</div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">操作说明</div>
+        <div class="hint">
+          · 飞行中：方向键 ↑ / 空格 = 推，← → = 左 / 右，↓ / S = 稳；也可以按住画面左侧的「推 / 稳 / 左 / 右」按钮操控。<br/>
+          · 松开按键飞船自由下落；燃料耗尽后无法操作。<br/>
+          · 落进绿色着陆区且垂速、横速、倾角达标即采矿成功；三星拿满收益，撞坑 / 撞山 / 撞矿石堆 / 偏离着陆区都算失败并扣维修费。<br/>
+          · 在船坞用矿石升级 6 个部件，提升飞船评分可解锁更高级矿区。
+        </div>
+      </section>
+
+      <section class="panel log-panel">
+        <div class="panel-title">事件日志</div>
+        <div id="log" class="log"></div>
+      </section>
+    </aside>
+  </div>
+
+  <script src="src/config.js"></script>
+  <script src="src/terrain.js"></script>
+  <script src="src/physics.js"></script>
+  <script src="src/progress.js"></script>
+  <script src="src/game.js"></script>
+  <script src="src/renderer.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>

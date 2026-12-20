@@ -1,0 +1,221 @@
+// 登陆月球 v2.0 养成版 · 游戏状态机：船坞 HANGAR / 矿区选择 MAP / 倒计时 / 着陆采矿 FLYING / 结算 RESULT
+// 玩法：玩家手动操控飞船（推/稳/左/右）落进绿色着陆区；成功按星级与矿区产出矿石、月核零件，失败扣维修费
+(function (root) {
+  "use strict";
+
+  var D2R = Math.PI / 180;
+  var VALID_CMDS = ["push", "steady", "left", "right"];
+
+  function Game(cfg, progress) {
+    this.cfg = cfg;
+    this.progress = progress || null;
+    this.phases = Object.freeze({ HANGAR: "HANGAR", MAP: "MAP", COUNTDOWN: "COUNTDOWN", FLYING: "FLYING", RESULT: "RESULT" });
+    this.zoneId = (progress && progress.state && progress.state.lastZone) || cfg.startZone || (cfg.zoneOrder && cfg.zoneOrder[0]);
+    if (!cfg.zones || !cfg.zones[this.zoneId]) this.zoneId = cfg.startZone || (cfg.zoneOrder && cfg.zoneOrder[0]);
+    this.phase = this.phases.HANGAR;
+    this.round = 0;
+    this.accum = 0;
+    this.command = null;
+    this.onEvent = null;
+    this.events = [];
+    this.physics = new root.Lunar.Physics(cfg);
+    this.terrain = null;
+    this.result = null;
+    this.elapsed = 0;
+    this.countdownTotal = 3;
+    this.countdownRemaining = 3;
+    this.autoReturnDelay = 0; // 预留：自动返回船坞时长（当前由界面按钮触发）
+  }
+
+  Game.prototype._emit = function (type, data) {
+    var ev = { type: type, data: data || {} };
+    this.events.push(ev);
+    if (this.events.length > 200) this.events.splice(0, this.events.length - 200);
+    if (typeof this.onEvent === "function") this.onEvent(ev);
+  };
+
+  Game.prototype.drainEvents = function () {
+    var out = this.events.slice();
+    this.events.length = 0;
+    return out;
+  };
+
+  Game.prototype.zone = function () {
+    return (this.cfg.zones && this.cfg.zones[this.zoneId]) || null;
+  };
+
+  Game.prototype.isRunning = function () {
+    return this.phase === this.phases.COUNTDOWN || this.phase === this.phases.FLYING;
+  };
+
+  Game.prototype.selectZone = function (id) {
+    if (this.isRunning()) return { ok: false, code: "already_running" };
+    if (!this.cfg.zones || !this.cfg.zones[id]) return { ok: false, code: "unknown_zone" };
+    if (this.progress && !this.progress.isUnlocked(id)) return { ok: false, code: "locked" };
+    this.zoneId = id;
+    if (this.progress) this.progress.selectZone(id);
+    this._emit("zone_select", { zoneId: id, name: this.cfg.zones[id].name });
+    return { ok: true, zoneId: id };
+  };
+
+  Game.prototype.goHangar = function () {
+    if (this.isRunning()) return { ok: false, code: "already_running" };
+    this.phase = this.phases.HANGAR;
+    this.command = null;
+    this._emit("screen", { screen: "hangar" });
+    return { ok: true };
+  };
+
+  Game.prototype.goMap = function () {
+    if (this.isRunning()) return { ok: false, code: "already_running" };
+    this.phase = this.phases.MAP;
+    this.command = null;
+    this._emit("screen", { screen: "map" });
+    return { ok: true };
+  };
+
+  // 准备一局：生成该矿区地形 + 按部件等级与矿区重力配置本局物理参数
+  Game.prototype._prepareRound = function (seed) {
+    var cfg = this.cfg, zone = this.zone();
+    var terrain = new root.Lunar.Terrain(cfg, this.zoneId, seed);
+    this.terrain = terrain;
+    var rng = root.Lunar.mulberry32((terrain.seed ^ 0x9e3779b9) >>> 0);
+    var stats = this.progress ? this.progress.shipStats() : {};
+    var params = Object.assign({}, cfg.physics, stats, {
+      gravity: zone.gravity != null ? zone.gravity : cfg.physics.gravity
+    });
+    this.physics.configure(params);
+    var startVxRange = zone.startVxRange != null ? zone.startVxRange : cfg.physics.startVxRange;
+    var startVx = (rng() * 2 - 1) * startVxRange;
+    var startX = cfg.physics.startX + (rng() * 2 - 1) * 150;
+    this.physics.reset({
+      x: startX,
+      y: zone.startY != null ? zone.startY : 250,
+      vx: startVx,
+      fuelMax: params.fuelMax
+    });
+    this.elapsed = 0;
+    this.command = null;
+    this.result = null;
+  };
+
+  Game.prototype.startRound = function (seed) {
+    if (this.isRunning()) return { ok: false, code: "already_running" };
+    var zone = this.zone();
+    if (!zone) return { ok: false, code: "no_zone" };
+    if (this.progress && !this.progress.isUnlocked(this.zoneId)) return { ok: false, code: "locked" };
+    this._prepareRound(seed);
+    this.round += 1;
+    this.phase = this.phases.COUNTDOWN;
+    this.countdownTotal = 3;
+    this.countdownRemaining = 3;
+    this._emit("round_start", { round: this.round, seed: this.terrain.seed, zoneId: this.zoneId, zoneName: zone.name });
+    return { ok: true, round: this.round, seed: this.terrain.seed };
+  };
+
+  Game.prototype.canAcceptInput = function () { return this.phase === this.phases.FLYING; };
+
+  // 手动操控：push/steady/left/right；传 null 或未知值表示松开
+  Game.prototype.setCommand = function (kind) {
+    this.command = VALID_CMDS.indexOf(kind) >= 0 ? kind : null;
+  };
+
+  Game.prototype._zoneText = function (x) {
+    var z = this.terrain.zoneAt(x);
+    if (z === "pit") return "落入陨石坑";
+    if (z === "peak") return "撞上山头";
+    if (z === "ore") return "撞上矿石堆";
+    if (z === "safe") return "着陆区";
+    return "偏离着陆区";
+  };
+
+  Game.prototype._judgeLanding = function (collision) {
+    var p = this.physics, params = p.params;
+    var vy = Math.abs(p.vy), vx = Math.abs(p.vx), ang = Math.abs(p.angle) / D2R;
+    var reasons = [];
+    if (!this.terrain.inSafe(p.x)) reasons.push(this._zoneText(p.x));
+    if (vy > params.safeMaxVy) reasons.push("垂直速度过大");
+    if (vx > params.safeMaxVx) reasons.push("水平速度过大");
+    if (ang > params.safeMaxAngleDeg) reasons.push("姿态倾角过大");
+    var success = reasons.length === 0;
+    this._finish(success, reasons, collision);
+  };
+
+  Game.prototype._finish = function (success, reasons, collision) {
+    var p = this.physics, params = p.params, sr = this.cfg.starRules;
+    var vy = Math.abs(p.vy), vx = Math.abs(p.vx), ang = Math.abs(p.angle) / D2R;
+    var offset = Math.abs(p.x - this.terrain.safe.center);
+    var halfW = this.terrain.safe.width / 2;
+    var stars = 0;
+    if (success) {
+      var t3 = (sr && sr.three) || { vy: 45, vx: 30, angleDeg: 4, offsetRatio: 0.35, minFuel: 15 };
+      var t2 = (sr && sr.two) || { vy: 65, vx: 45, angleDeg: 6, offsetRatio: 0.6 };
+      if (vy <= t3.vy && vx <= t3.vx && ang <= t3.angleDeg && offset <= halfW * t3.offsetRatio && p.fuel >= (t3.minFuel || 0)) stars = 3;
+      else if (vy <= t2.vy && vx <= t2.vx && ang <= t2.angleDeg && offset <= halfW * t2.offsetRatio) stars = 2;
+      else stars = 1;
+    }
+    var zone = this.zone() || {};
+    this.result = {
+      success: success, stars: stars,
+      reasons: reasons.slice(),
+      reasonText: reasons.length ? reasons.join("、") : "稳稳落在着陆区",
+      elapsed: this.elapsed, fuelLeft: p.fuel, fuelMax: p.fuelMax,
+      vy: p.vy, vx: p.vx, angleDeg: p.angle / D2R, offset: offset,
+      zone: this.terrain.zoneAt(p.x), x: p.x, y: p.y,
+      round: this.round, zoneId: this.zoneId, zoneName: zone.name || "",
+      seed: this.terrain.seed,
+      collisionGroundY: collision ? collision.groundY : null,
+      rewards: null
+    };
+    if (this.progress) this.progress.applyResult(this.result);
+    this.phase = this.phases.RESULT;
+    this.command = null;
+    this._emit(success ? "land" : "crash", this.result);
+  };
+
+  Game.prototype._step = function (dt) {
+    var cfg = this.cfg;
+    if (this.phase === this.phases.COUNTDOWN) {
+      this.countdownRemaining -= dt;
+      if (this.countdownRemaining <= 0) {
+        this.countdownRemaining = 0;
+        this.phase = this.phases.FLYING;
+        this.elapsed = 0;
+        this._emit("flying", { round: this.round, zoneId: this.zoneId });
+      }
+      return;
+    }
+    if (this.phase !== this.phases.FLYING) return;
+
+    this.elapsed += dt;
+    this.physics.step(dt, this.command, {});
+
+    var col = this.physics.checkCollision(this.terrain);
+    if (col) { this._judgeLanding(col); return; }
+
+    if (this.elapsed >= cfg.physics.timeLimit) {
+      this._finish(false, ["任务超时，燃料即将耗尽"], null);
+    }
+  };
+
+  Game.prototype.tick = function (dt) {
+    if (!(dt > 0)) return;
+    var step = 1 / (this.cfg.logicHz || 60);
+    this.accum += dt;
+    if (this.accum > 0.5) this.accum = 0.5;
+    var guard = 0;
+    while (this.accum >= step && guard++ < 120) {
+      this.accum -= step;
+      this._step(step);
+      if (this.phase === this.phases.RESULT) { this.accum = 0; break; }
+    }
+  };
+
+  Game.prototype.telemetry = function () {
+    return this.physics.telemetry(this.terrain);
+  };
+
+  root.Lunar = root.Lunar || {};
+  root.Lunar.Game = Game;
+  root.Lunar.VALID_CMDS = VALID_CMDS;
+})(typeof window !== "undefined" ? window : globalThis);
