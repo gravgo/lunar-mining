@@ -413,6 +413,8 @@
   function syncPartsPanel() {
     var panel = $("parts-panel"), btn = $("btn-parts-toggle"), txt = $("parts-toggle-text"), sub = $("parts-toggle-sub");
     if (panel) panel.classList.toggle("collapsed", !ui.partsOpen);
+    var hb = document.querySelector("#screen-hangar .hangar-body");
+    if (hb) hb.classList.toggle("parts-open", !!ui.partsOpen);
     if (btn) btn.setAttribute("aria-expanded", ui.partsOpen ? "true" : "false");
     if (txt) txt.textContent = ui.partsOpen ? "收起手动升级部件" : ("展开手动升级部件（" + (cfg.partOrder ? cfg.partOrder.length : 6) + " 个）");
     if (sub) sub.textContent = ui.partsOpen ? "点此收起 · 回到 AI 一键升级" : "AI 已按性价比给出建议 · 想自己微调再点开";
@@ -461,7 +463,11 @@
       return;
     }
     var pick = rec.pick;
-    mainEl.textContent = "推荐升级：" + pick.name + " Lv." + pick.level + " → Lv." + pick.nextLevel + "（" + aiBtnCostText(pick.cost) + "）";
+    mainEl.innerHTML =
+      '<span class="ai-kicker">推荐升级</span>' +
+      '<span class="ai-pick-name">' + esc(pick.name) + "</span>" +
+      '<span class="ai-lv-move"><b>Lv.' + pick.level + '</b><i aria-hidden="true">→</i><b class="ai-lv-next">Lv.' + pick.nextLevel + "</b></span>" +
+      '<span class="ai-cost">' + esc(aiBtnCostText(pick.cost)) + "</span>";
     reasonEl.textContent = "理由：" + rec.reason;
     if (rec.affordable) {
       budgetEl.textContent = "预算：你的 " + progress.state.ore + " 矿石 · " + progress.state.parts + " 零件，足够支付 " + aiBtnCostText(pick.cost);
@@ -1257,7 +1263,7 @@
   window.addEventListener("orientationchange", function () { setTimeout(syncConsole, 150); });
   showScreen("hangar");
   updateConsoleStatus();
-  log("登陆月球 v2.3.2 已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 空中陨石会躲、飞船 9 级外观、离线 AI 升级助手、手动部件默认收起、本机排行榜、2 秒金句贴纸 + 失败增强特效；v2.3.2 UI 打磨：手机调试入口右下角、重置存档二次确认、矿区解锁进度条");
+  log("登陆月球 v2.3.3 已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 空中陨石会躲、飞船 9 级外观、离线 AI 升级助手、手动部件默认收起、本机排行榜、2 秒金句贴纸 + 失败增强特效；v2.3.2 UI 打磨：手机调试入口右下角、重置存档二次确认、矿区解锁进度条；v2.3.3：船坞 AI 升级助手放大为主面板（推荐升级大字高亮 + 花费胶囊），手动部件收起为紧凑短条");
   syncTouchBar();
   // PWA：在 https 或 localhost 下注册 Service Worker（Electron 的 file:// 与局域网 http 不注册，不影响运行）
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
