@@ -1,4 +1,4 @@
-// 登陆月球 v2.2 解压反馈版 · Canvas 渲染层：深空背景、月球地形、着陆区、飞船、粒子特效、HUD 仪表、全屏金句贴纸闪字（Canvas 绘制，不遮挡 DOM 结算卡）
+// 登陆月球 v2.3 五项新功能版 · Canvas 渲染层：深空背景、月球地形、着陆区、9 级飞船外观、陨石与预警、粒子特效（含失败增强特效）、HUD 仪表、全屏金句贴纸闪字（Canvas 绘制，不遮挡 DOM 结算卡）
 (function (root) {
   "use strict";
   var W = 1080, H = 1920;
@@ -13,14 +13,23 @@
   };
 
   // v2.1 平移操控：操控状态由两通道输入 { thrust, strafe } 决定（画布不再绘制按键面板，触屏按钮为 DOM 层）
-  // v2.2 解压反馈默认参数（cfg.feedback 缺失时兜底；实际以 root.LUNAR_CONFIG.feedback 为准）
+  // v2.3 解压反馈默认参数（cfg.feedback 缺失时兜底；实际以 root.LUNAR_CONFIG.feedback 为准）
   var DEFAULT_FB = {
     enabled: true, slowmoMs: 200, slowmoScale: 0.05, slowmoRebound: 1.3,
-    resultDelay: { success: 0.9, fail: 1.5, timeout: 1.2 },
+    resultDelay: { success: 2.0, fail: 2.2, timeout: 2.0 },
     shake: { three: 0.32, two: 0.22, one: 0.16, crash: 1.35, timeout: 0.15 },
     flash: { three: 0.26, two: 0.20, one: 0.14, crash: 1.0, timeout: 0.15 },
     confetti: { three: 26, two: 14, one: 8 },
-    text: { y: 560, maxWidth: 940, fontBase: 112, life: 1.0 }
+    text: { y: 560, maxWidth: 940, fontBase: 112, life: 2.0 }
+  };
+  // v2.3 失败增强特效默认参数
+  var DEFAULT_FAIL_FX = {
+    enabled: true, slowmoMs: 320, freezeMs: 60, slowmoScale: 0.04, rebound: 1.25,
+    shake: 1.8, aftershock: 0.5, aftershockDelay: 0.30, rotShake: 0.6,
+    flash: 1.0, vignette: 0.45, fireball: true, rings: 5, sparks: 110, drips: 30,
+    debris: 46, bigDebris: 6, smoke: 28, puffs: 10, cracks: 7, meteorChunks: 8,
+    wreckFallMs: 600, mobileScale: 0.85,
+    timeout: { shake: 0.22, flash: 0.3, vignette: 0.4, puffs: 12, blink: 2 }
   };
   var CONFETTI_COLORS = ["#ffd45c", "#fff6d6", "#58e08a", "#7fd3ff", "#ffb347", "#ffffff"];
 
@@ -74,8 +83,24 @@
     // v2.2 解压反馈：慢动作 / 闪屏颜色 / 全屏贴纸闪字 / 减少动态效果
     this.slowmoLeft = 0;
     this.fxTimeScale = 1;
+    this.slowmoMode = "success";
+    this.slowmoTotal = 0.2;
+    this.slowmoScale = 0.05;
+    this.slowmoRebound = 1.3;
+    this.slowmoFreeze = 0;
     this.sticker = null;
     this.flashColor = "255,220,180";
+    this.flashDecay = 1.8;
+    this.flashSwitch = null;
+    this.shakeDecay = 1.6;
+    this.shakeRotActive = false;
+    this.aftershock = null;
+    this.vignette = null;
+    // v2.3 失败增强特效容器
+    this.fireballs = [];
+    this.cracks = [];
+    this.scorches = [];
+    this.wreckFalls = [];
     this.reducedMotion = (typeof root.matchMedia === "function") ? !!root.matchMedia("(prefers-reduced-motion: reduce)").matches : false;
     this.resize();
   }
@@ -84,16 +109,55 @@
   Renderer.prototype._fb = function () {
     var c = (this.cfg && this.cfg.feedback) || (root.LUNAR_CONFIG && root.LUNAR_CONFIG.feedback) || {};
     if (!c.enabled && c.enabled !== undefined) return c;
-    return c.slowmoMs != null ? c : DEFAULT_FB;
+    if (c.slowmoMs == null && c.text == null) return DEFAULT_FB;
+    return c;
   };
 
-  // 启动 0.2 秒慢动作顿帧（仅特效时间；reducedMotion 或未启用时不生效）
-  Renderer.prototype._startSlowmo = function () {
+  // v2.3：读取失败增强特效配置（缺字段用默认值补齐）
+  Renderer.prototype._failFx = function () {
+    var fb = (this.cfg && this.cfg.feedback) || {};
+    var fx = fb.failFx || {};
+    var out = {};
+    for (var k in DEFAULT_FAIL_FX) {
+      if (k === "timeout") out.timeout = Object.assign({}, DEFAULT_FAIL_FX.timeout, fx.timeout || {});
+      else out[k] = fx[k] != null ? fx[k] : DEFAULT_FAIL_FX[k];
+    }
+    out.enabled = fx.enabled !== false && fb.enabled !== false;
+    return out;
+  };
+
+  // 启动慢动作（成功：0.2s 顿帧回弹；失败：320ms = 60ms 定格 → 40ms 回弹 1.25 → 线性回 1.0）
+  Renderer.prototype._startSlowmo = function (mode, fx) {
     var fb = this._fb();
     if (!fb.enabled || this.reducedMotion) { this.slowmoLeft = 0; this.fxTimeScale = 1; return; }
-    var total = (fb.slowmoMs != null ? fb.slowmoMs : 200) / 1000;
-    this.slowmoLeft = Math.max(total, 0);
-    this.fxTimeScale = fb.slowmoScale != null ? fb.slowmoScale : 0.05;
+    if (mode === "fail" && fx) {
+      this.slowmoMode = "fail";
+      this.slowmoTotal = (fx.slowmoMs != null ? fx.slowmoMs : 320) / 1000;
+      this.slowmoFreeze = (fx.freezeMs != null ? fx.freezeMs : 60) / 1000;
+      this.slowmoScale = fx.slowmoScale != null ? fx.slowmoScale : 0.04;
+      this.slowmoRebound = fx.rebound != null ? fx.rebound : 1.25;
+      this.slowmoLeft = this.slowmoTotal;
+      this.fxTimeScale = 0;
+    } else {
+      this.slowmoMode = "success";
+      this.slowmoTotal = (fb.slowmoMs != null ? fb.slowmoMs : 200) / 1000;
+      this.slowmoFreeze = 0;
+      this.slowmoScale = fb.slowmoScale != null ? fb.slowmoScale : 0.05;
+      this.slowmoRebound = fb.slowmoRebound != null ? fb.slowmoRebound : 1.3;
+      this.slowmoLeft = this.slowmoTotal;
+      this.fxTimeScale = this.slowmoScale;
+    }
+  };
+
+  Renderer.prototype._startVignette = function (color, strength, dur) {
+    if (this.reducedMotion || !(strength > 0)) return;
+    this.vignette = { color: color || "255,60,50", strength: strength, life: 0, maxLife: dur || 0.55 };
+  };
+
+  // 窄屏（手机）粒子缩放
+  Renderer.prototype._fxScale = function (fx) {
+    var narrow = (typeof root.innerWidth === "number" && root.innerWidth <= 820);
+    return narrow && fx && fx.mobileScale ? fx.mobileScale : 1;
   };
 
   // 彩纸撒花（成功）：从画面上沿两侧斜落
@@ -127,6 +191,29 @@
         rot: 0, rotSpeed: 0
       });
     }
+  };
+
+  // v2.3 失败特效：屏幕裂痕（以撞击点为圆心向外折线，白 → 橙红 → 透明 0.8s）
+  Renderer.prototype._spawnCracks = function (cx, cy, n) {
+    var lines = [];
+    var count = Math.max(1, Math.min(10, Math.round(n || 7)));
+    for (var i = 0; i < count; i++) {
+      var ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      var pts = [];
+      var len = 150 + Math.random() * 280;
+      var steps = 5 + Math.floor(Math.random() * 3);
+      var x = cx, y = cy;
+      pts.push({ x: x, y: y });
+      for (var s = 0; s < steps; s++) {
+        var a2 = ang + (Math.random() - 0.5) * 0.7;
+        var d = len / steps;
+        x += Math.cos(a2) * d;
+        y += Math.sin(a2) * d;
+        pts.push({ x: x, y: y });
+      }
+      lines.push({ pts: pts, width: 3.5 + Math.random() * 3 });
+    }
+    this.cracks.push({ x: cx, y: cy, life: 0, maxLife: 0.8, lines: lines });
   };
 
   Renderer.prototype.resize = function () {
@@ -180,6 +267,16 @@
     this.slowmoLeft = 0;
     this.fxTimeScale = 1;
     this.sticker = null;
+    this.flashSwitch = null;
+    this.flashDecay = 1.8;
+    this.shakeDecay = 1.6;
+    this.shakeRotActive = false;
+    this.aftershock = null;
+    this.vignette = null;
+    this.fireballs.length = 0;
+    this.cracks.length = 0;
+    this.scorches.length = 0;
+    this.wreckFalls.length = 0;
   };
 
   Renderer.prototype.pushEvent = function (ev) {
@@ -220,7 +317,7 @@
         if (fun.line) {
           this.sticker = {
             text: fun.line, label: fun.label || "", sub: fun.firstLine || "",
-            success: true, age: 0, life: tx.life || 1.0, y: tx.y || 560
+            success: true, age: 0, life: tx.life || 2.0, y: tx.y || 560
           };
         }
         this.resultDelay = (fb.resultDelay || DEFAULT_FB.resultDelay).success;
@@ -228,62 +325,158 @@
         this.resultDelay = 0.45;
       }
     } else if (ev.type === "crash") {
-      var cx = Math.max(160, Math.min(920, d.x)), cy = Math.min((d.collisionGroundY != null ? d.collisionGroundY : d.y + 20) - 14, 1628);
       var fbc = this._fb();
+      var fx = this._failFx();
       var funC = d.fun || {};
       var isTimeout = !!d.timeout || (d.reasons && d.reasons.some && d.reasons.some(function (r) { return String(r).indexOf("任务超时") >= 0; }));
-      if (!isTimeout) {
-        // 三层冲击波
+      var isMeteor = d.hitBy === "meteor" || (d.reasons && d.reasons.some && d.reasons.some(function (r) { return String(r).indexOf("被陨石击中") >= 0; }));
+      var sp = this._fxScale(fx);
+      var groundY = d.collisionGroundY != null ? d.collisionGroundY : (this._terrain ? this._terrain.groundY(d.x) : null);
+      var cx, cy;
+      if (isMeteor) {
+        cx = Math.max(80, Math.min(1000, d.x)); cy = Math.max(120, Math.min(1560, d.y));
+      } else {
+        cx = Math.max(160, Math.min(920, d.x)); cy = Math.min((groundY != null ? groundY : d.y + 20) - 14, 1628);
+      }
+      var enhanced = !isTimeout && fx.enabled && fbc.enabled !== false;
+      if (enhanced) {
+        // 火球（径向渐变：白芯 → 橙 → 暗红，0.12s 膨胀后 0.45s 淡出）
+        if (fx.fireball !== false && !this.reducedMotion) {
+          this.fireballs.push({ x: cx, y: cy, life: 0, maxLife: 0.65, r: (isMeteor ? 170 : 150) * sp });
+        }
+        // 5 层冲击波：白色快环 + 金 / 橙 / 亮 / 暗橙慢环
+        var rings5 = [
+          { color: "#fff6e0", r0: 10, r1: Math.round(240 * sp), life: 0.35, width: 7 },
+          { color: "#ffd15c", r0: 20, r1: Math.round(460 * sp), life: 0.75, width: 14 },
+          { color: "#ff7a3a", r0: 12, r1: Math.round(330 * sp), life: 0.6, width: 9 },
+          { color: "#fff1c9", r0: 6, r1: Math.round(220 * sp), life: 0.45, width: 6 },
+          { color: "#c2561f", r0: 16, r1: Math.round(560 * sp), life: 1.0, width: 12 }
+        ];
+        var ringN = Math.min(rings5.length, Math.max(1, fx.rings || 5));
+        for (var r5 = 0; r5 < ringN; r5++) this.ring(cx, cy, rings5[r5]);
+        // 拉丝火花 110
+        var sparkN = Math.round((fx.sparks != null ? fx.sparks : 110) * sp);
+        var sparkCols = ["#ff7a1a", "#ffd15c", "#ff5f5f", "#fff1c9"];
+        for (var k = 0; k < sparkN; k++) {
+          this.spawn(cx, cy, { color: sparkCols[k % 4], shape: "streak", speed: 520, life: 1.2, gravity: 260, size: 8, drag: 0.4 });
+        }
+        // 熔滴（重力下坠的亮橙小粒）
+        var dripN = Math.round((fx.drips != null ? fx.drips : 30) * sp);
+        for (var dr = 0; dr < dripN; dr++) {
+          this.spawn(cx + (Math.random() - 0.5) * 60, cy + (Math.random() - 0.5) * 50, { color: dr % 2 ? "#ffb347" : "#ff6a1a", shape: "ember", speed: 300, life: 1.4, gravity: 620, size: 5, drag: 0.1 });
+        }
+        // 船体碎片 46（含 6 大块残骸：1.4 倍体积、带火星拖尾感）
+        var debrisCols = ["#e8c45a", "#c3c9d6", "#8d95a8", "#565d70", "#ff7a1a", "#c79a2e"];
+        var debN = Math.round((fx.debris != null ? fx.debris : 46) * sp);
+        var bigN = Math.round((fx.bigDebris != null ? fx.bigDebris : 6) * sp);
+        for (var dbi = 0; dbi < debN; dbi++) {
+          var isBig = dbi < bigN;
+          this.spawn(cx + (Math.random() - 0.5) * 20, cy + (Math.random() - 0.5) * 20, {
+            color: debrisCols[dbi % debrisCols.length], shape: isBig ? "wreckFrag" : "debris",
+            speed: isBig ? 320 : 420, life: isBig ? 2.4 : 2.0, gravity: 560,
+            size: isBig ? 26 : 15, drag: 0.15, rotSpeed: (Math.random() - 0.5) * 22
+          });
+        }
+        // 陨石命中额外 8 块陨石碎屑
+        if (isMeteor) {
+          var mcN = Math.round((fx.meteorChunks != null ? fx.meteorChunks : 8) * sp);
+          for (var mc = 0; mc < mcN; mc++) {
+            this.spawn(cx + (Math.random() - 0.5) * 30, cy + (Math.random() - 0.5) * 30, { color: mc % 3 === 0 ? "#ff8a3a" : "#5a5f6e", shape: "meteorChunk", speed: 380, life: 1.8, gravity: 600, size: 12, drag: 0.12, rotSpeed: (Math.random() - 0.5) * 26 });
+          }
+        }
+        // 烟尘 28 + 上升白烟 10
+        var smokeN = Math.round((fx.smoke != null ? fx.smoke : 28) * sp);
+        for (var si = 0; si < smokeN; si++) {
+          this.spawn(cx + (Math.random() - 0.5) * 110 * sp, cy + (Math.random() - 0.5) * 50, { color: si % 3 === 0 ? "#5a5e6a" : "#7b7f8c", shape: "smoke", speed: 160, life: 2.0, gravity: -70, size: 34, drag: 1.6 });
+        }
+        var puffN = Math.round((fx.puffs != null ? fx.puffs : 10) * sp);
+        this._spawnPuffs(puffN, cx, cy - 30, "#e3e7ef", true);
+        // 屏幕裂痕（手机 5 条）+ 焦黑贴花（地面坠毁立即生成；陨石命中等残骸 0.6s 落地后生成）
+        if (!this.reducedMotion) {
+          var crN = (typeof root.innerWidth === "number" && root.innerWidth <= 820) ? Math.min(5, fx.cracks || 7) : (fx.cracks || 7);
+          this._spawnCracks(cx, cy, crN);
+          if (!isMeteor) this.scorches.push({ x: cx, y: groundY != null ? groundY : cy, life: 0, maxLife: 2.5, r: 70 });
+        }
+        if (isMeteor) {
+          this.wreckFalls.push({ delay: (fx.wreckFallMs != null ? fx.wreckFallMs : 600) / 1000, x: cx, y: cy, groundY: groundY != null ? groundY : (this._terrain ? this._terrain.groundY(cx) : 1620), done: false });
+        }
+        // 白 → 橙红双帧闪（每帧 0.05s）+ 红色暗角 + 双轴震动 + 旋转抖 + 320ms 慢动作
+        if (!this.reducedMotion) {
+          this.flash = fx.flash != null ? fx.flash : 1.0;
+          this.flashColor = "255,252,240";
+          this.flashDecay = 2.0;
+          this.flashSwitch = { left: 0.05, color: "255,140,80" };
+          this.shake = fx.shake != null ? fx.shake : 1.8;
+          this.shakeDecay = this.shake / 0.55;
+          this.shakeRotActive = (fx.rotShake || 0) > 0;
+          this.aftershock = { delay: fx.aftershockDelay != null ? fx.aftershockDelay : 0.30, dur: 0.25, strength: fx.aftershock != null ? fx.aftershock : 0.5 };
+          this._startVignette("255,60,50", fx.vignette != null ? fx.vignette : 0.45, 0.55);
+          this._startSlowmo("fail", fx);
+        } else { this.shake = 0; this.flash = 0; }
+        this.floatText(cx, Math.max(120, cy - 140), isMeteor ? "被陨石击中！" : "坠毁！", C.red, 56);
+        this.floatText(cx, Math.max(170, cy - 84), isMeteor ? "空中现炸 · 飞船解体" : "重摔落地 · 飞船解体", "#ffb3b3", 26);
+        if (d.rewards) this.floatText(cx, Math.max(200, cy - 190), "维修费 -" + d.rewards.repairPaid + " 矿石", "#ffb3b3", 26);
+      } else if (!isTimeout) {
+        // 兼容路径（failFx 关闭时沿用旧版三层冲击波）
         this.ring(cx, cy, { color: "#ffd15c", r0: 20, r1: 460, life: 0.75, width: 14 });
         this.ring(cx, cy, { color: "#ff7a3a", r0: 12, r1: 330, life: 0.6, width: 9 });
         this.ring(cx, cy, { color: "#fff1c9", r0: 6, r1: 220, life: 0.45, width: 6 });
-        // 拉丝火花
-        for (var k = 0; k < 56; k++) {
-          this.spawn(cx, cy, { color: ["#ff7a1a", "#ffd15c", "#ff5f5f", "#fff1c9"][k % 4], shape: "streak", speed: 520, life: 1.2, gravity: 260, size: 8, drag: 0.4 });
-        }
-        // 船体碎片（旋转方块）
-        var debrisCols = ["#e8c45a", "#c3c9d6", "#8d95a8", "#565d70", "#ff7a1a", "#c79a2e"];
-        for (var dbi = 0; dbi < 30; dbi++) {
-          this.spawn(cx, cy, { color: debrisCols[dbi % debrisCols.length], shape: "debris", speed: 420, life: 2.4, gravity: 560, size: 16, drag: 0.15, rotSpeed: (Math.random() - 0.5) * 22 });
-        }
-        // 烟尘
-        for (var si = 0; si < 18; si++) this.spawn(cx + (Math.random() - 0.5) * 70, cy + (Math.random() - 0.5) * 30, { color: "#7b7f8c", shape: "smoke", speed: 140, life: 2.0, gravity: -70, size: 34, drag: 1.6 });
-        this.flash = 0.8;
+        for (var k2 = 0; k2 < 56; k2++) this.spawn(cx, cy, { color: ["#ff7a1a", "#ffd15c", "#ff5f5f", "#fff1c9"][k2 % 4], shape: "streak", speed: 520, life: 1.2, gravity: 260, size: 8, drag: 0.4 });
+        var dcols = ["#e8c45a", "#c3c9d6", "#8d95a8", "#565d70", "#ff7a1a", "#c79a2e"];
+        for (var d2 = 0; d2 < 30; d2++) this.spawn(cx, cy, { color: dcols[d2 % dcols.length], shape: "debris", speed: 420, life: 2.4, gravity: 560, size: 16, drag: 0.15, rotSpeed: (Math.random() - 0.5) * 22 });
+        for (var s2 = 0; s2 < 18; s2++) this.spawn(cx + (Math.random() - 0.5) * 70, cy + (Math.random() - 0.5) * 30, { color: "#7b7f8c", shape: "smoke", speed: 140, life: 2.0, gravity: -70, size: 34, drag: 1.6 });
+        var fsh = (fbc.flash || DEFAULT_FB.flash).crash, fsk = (fbc.shake || DEFAULT_FB.shake).crash;
+        this.flash = fsh != null ? fsh : 0.8;
         this.flashColor = "255,170,120";
-        this.shake = 1.0;
+        this.flashDecay = 1.8;
+        this.shake = fbc.enabled ? (fsk != null ? fsk : 1.0) : 1.0;
+        this.shakeDecay = 1.6;
+        this.shakeRotActive = false;
         this.floatText(cx, cy - 140, "坠毁！", C.red, 56);
         this.floatText(cx, cy - 84, "重摔落地 · 飞船解体", "#ffb3b3", 26);
         if (d.rewards) this.floatText(cx, cy - 190, "维修费 -" + d.rewards.repairPaid + " 矿石", "#ffb3b3", 26);
+        if (fbc.enabled) this._spawnPuffs(6, cx, cy - 30, "#e3e7ef", true);
+        if (!this.reducedMotion && fbc.enabled) this._startSlowmo("success");
       }
-      // ---------- v2.2 解压反馈（失败 / 超时） ----------
+      // ---------- 失败 / 超时 解压反馈 ----------
       if (fbc.enabled) {
         if (isTimeout) {
-          // 超时：不炸，只轻微晃动 + 灰白闪光 + 灰烟（泄气感）
-          this.flash = 0.3;
-          this.flashColor = "220,225,235";
-          this.shake = 0.15;
-          this._spawnPuffs(8, cx, Math.min(cy, 1500) - 30, "#aab2c4", false);
+          var tfx = fx.timeout || DEFAULT_FAIL_FX.timeout;
+          this._spawnPuffs(tfx.puffs != null ? tfx.puffs : 12, cx, Math.min(cy, 1500) - 30, "#aab2c4", false);
+          if (!this.reducedMotion) {
+            this.flash = Math.max(this.flash, tfx.flash != null ? tfx.flash : 0.3);
+            this.flashColor = "220,225,235";
+            this.flashDecay = 1.8;
+            this.shake = Math.max(this.shake, tfx.shake != null ? tfx.shake : 0.22);
+            this.shakeDecay = 1.6;
+            this.shakeRotActive = false;
+            this._startVignette("200,205,220", tfx.vignette != null ? tfx.vignette : 0.4, 0.55);
+          } else { this.shake = 0; this.flash = 0; }
           this.floatText(cx, Math.min(cy, 1500) - 100, "任务超时", C.inkDim, 44);
-        } else {
-          this._spawnPuffs(6, cx, cy - 30, "#e3e7ef", true); // 气球放气意象：上升白烟
-          this.flash = Math.max(this.flash, (fbc.flash || DEFAULT_FB.flash).crash);
-          this.flashColor = "255,170,120";
-          this.shake = Math.max(this.shake, (fbc.shake || DEFAULT_FB.shake).crash);
+          this.floatText(cx, Math.min(cy, 1500) - 44, "任务超时 · 电量耗尽", C.inkDim, 30);
         }
-        if (!this.reducedMotion) this._startSlowmo();
-        else { this.shake = 0; this.flash = 0; }
+        if (this.reducedMotion) { this.shake = 0; this.flash = 0; }
         var txC = fbc.text || DEFAULT_FB.text;
         if (funC.line) {
           this.sticker = {
             text: funC.line, label: funC.label || (isTimeout ? "超时打卡" : "轰！飞船下线"), sub: "",
-            success: false, age: 0, life: txC.life || 1.0, y: txC.y || 560
+            success: false, age: 0, life: txC.life || 2.0, y: txC.y || 560
           };
         }
         this.resultDelay = isTimeout ? (fbc.resultDelay || DEFAULT_FB.resultDelay).timeout : (fbc.resultDelay || DEFAULT_FB.resultDelay).fail;
       } else {
         this.resultDelay = 1.0;
       }
-    } else if (ev.type === "like_fuel") {
+    } else if (ev.type === "meteor_land") {
+      // 陨石落地：尘烟 + 小尘环 + 2.5s 焦痕（不改地形）
+      if (!this.reducedMotion) this.scorches.push({ x: d.x, y: d.y, life: 0, maxLife: 2.5, r: d.r || 30 });
+      this.ring(d.x, d.y, { color: "rgba(200,190,170,0.8)", r0: 8, r1: (d.r || 30) * 2.6, life: 0.5, width: 5 });
+      for (var ml = 0; ml < 8; ml++) {
+        this.spawn(d.x + (Math.random() - 0.5) * (d.r || 30) * 2, d.y - 4, { color: "#8a867c", shape: "smoke", speed: 90, life: 0.9, gravity: -30, size: 16, drag: 1.6, angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.6 });
+      }
+    } else if (ev.type === "meteor_dodge") {
+      if (d.nearMiss) this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - 90, "擦肩而过！", C.cyan, 30);
+    } else if (ev.type === "like_fuel") {} else if (ev.type === "like_fuel") {
       this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - 60, "点赞助力 燃料+" + (d.fuelDelta || ""), C.green, 28);
     } else if (ev.type === "window") {
       var sp2 = this._shipPos || { x: 540, y: 600 };
@@ -593,17 +786,47 @@
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.tilt || 0); // 仅视觉倾斜（±5°），物理姿态恒垂直
-
+    var tier = (game.progress && game.progress.shipTier) ? game.progress.shipTier() : ((game.result && game.result.shipTier) || 1);
+    // v2.3：高级外观光晕（Lv.6 青光 / Lv.9 金白光环）
+    if (tier >= 6 && !this.reducedMotion) {
+      var auraCol = tier >= 9 ? "255,233,160" : "127,230,255";
+      var aura = ctx.createRadialGradient(0, -6, 20, 0, -6, 86);
+      aura.addColorStop(0, "rgba(" + auraCol + ",0.16)");
+      aura.addColorStop(1, "rgba(" + auraCol + ",0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath(); ctx.arc(0, -6, 86, 0, Math.PI * 2); ctx.fill();
+    }
+    // v2.3：Lv.7+ 金色太阳能翼板 / Lv.9 能量光翼
+    if (tier >= 7) {
+      var wingW = tier >= 9 ? 34 : 26, wingH = tier >= 9 ? 26 : 18;
+      ctx.fillStyle = tier >= 9 ? "rgba(159,230,255,0.55)" : "rgba(255,207,74,0.9)";
+      ctx.strokeStyle = tier >= 9 ? "rgba(255,246,201,0.9)" : "#fff3c4";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-22, -14); ctx.lineTo(-22 - wingW, -14 - 8); ctx.lineTo(-22 - wingW + 4, 10); ctx.lineTo(-22, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(22, -14); ctx.lineTo(22 + wingW, -14 - 8); ctx.lineTo(22 + wingW - 4, 10); ctx.lineTo(22, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (tier >= 9) {
+        ctx.strokeStyle = "rgba(255,212,92,0.85)";
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(0, -8, 52, 12, -0.25, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
     // 反推火焰（下方大喷）
     var thrustPower = (f.thrusting ? 1 : 0) + (f.burst ? 0.9 : 0);
     if (thrustPower > 0) {
       var fl = (52 + 10 * Math.sin(t * 46) + Math.random() * 16) * thrustPower;
       var fx0 = 0, fy0 = 42;
       var fg = ctx.createLinearGradient(fx0, fy0, fx0, fy0 + fl);
-      fg.addColorStop(0, "rgba(255,255,255,0.95)");
-      fg.addColorStop(0.25, "rgba(255,213,92,0.9)");
-      fg.addColorStop(0.65, "rgba(255,130,30,0.55)");
-      fg.addColorStop(1, "rgba(255,90,20,0)");
+      if (tier >= 6) {
+        fg.addColorStop(0, "rgba(255,255,255,0.95)");
+        fg.addColorStop(0.25, "rgba(191,239,255,0.9)");
+        fg.addColorStop(0.65, "rgba(63,168,255,0.6)");
+        fg.addColorStop(1, "rgba(42,107,255,0)");
+      } else {
+        fg.addColorStop(0, "rgba(255,255,255,0.95)");
+        fg.addColorStop(0.25, "rgba(255,213,92,0.9)");
+        fg.addColorStop(0.65, "rgba(255,130,30,0.55)");
+        fg.addColorStop(1, "rgba(255,90,20,0)");
+      }
       ctx.fillStyle = fg;
       ctx.beginPath();
       ctx.moveTo(-17, fy0);
@@ -684,12 +907,41 @@
     ctx.fillStyle = "rgba(160,210,255,0.75)";
     ctx.beginPath(); ctx.arc(-11.5, -18.5, 2.4, 0, Math.PI * 2); ctx.fill();
 
+    // v2.3：Lv.5+ 深蓝装甲护板 + 金色纹饰
+    if (tier >= 5) {
+      ctx.fillStyle = "#1c2f66";
+      ctx.strokeStyle = "#ffd45c";
+      ctx.lineWidth = 2;
+      roundRect(ctx, -27, -22, 11, 26, 4); ctx.fill(); ctx.stroke();
+      roundRect(ctx, 16, -22, 11, 26, 4); ctx.fill(); ctx.stroke();
+    }
+    // v2.3：Lv.6+ 青色 LED 灯带
+    if (tier >= 6) {
+      ctx.strokeStyle = "#5ff3ff";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(-19, -14); ctx.lineTo(-17, 3); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(19, -14); ctx.lineTo(17, 3); ctx.stroke();
+      ctx.strokeStyle = "rgba(95,243,255,0.55)";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 30, 22, 5, 0, 0, Math.PI * 2); ctx.stroke();
+    }
     // 顶部天线
     ctx.strokeStyle = "#cfd6e4";
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(12, -36); ctx.lineTo(22, -60); ctx.stroke();
-    ctx.fillStyle = "#ff5f5f";
-    ctx.beginPath(); ctx.arc(22, -61, 4.5, 0, Math.PI * 2); ctx.fill();
+    if (tier >= 8) {
+      // v2.3：Lv.8+ 雷达碟
+      ctx.beginPath(); ctx.moveTo(12, -36); ctx.lineTo(18, -58); ctx.stroke();
+      ctx.fillStyle = "#c3c9d6";
+      ctx.beginPath(); ctx.ellipse(19, -62, 13, 5, -0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#9fe6ff"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#ff5f5f";
+      ctx.beginPath(); ctx.arc(31, -64, 3.2, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.moveTo(12, -36); ctx.lineTo(22, -60); ctx.stroke();
+      ctx.fillStyle = "#ff5f5f";
+      ctx.beginPath(); ctx.arc(22, -61, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
 
     // 稳定器自动阻尼环（松开方向键后自动刹停横向漂移）
     if (f.damping) {
@@ -778,11 +1030,51 @@
       }
       ctx.globalAlpha = a;
       ctx.fillStyle = p.color;
-      if (p.shape === "debris") {
+      if (p.shape === "debris" || p.shape === "wreckFrag") {
+        var big = p.shape === "wreckFrag";
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot || 0);
-        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.72);
+        if (big) {
+          ctx.shadowColor = "rgba(255,140,50,0.9)";
+          ctx.shadowBlur = 16;
+          ctx.beginPath();
+          ctx.moveTo(-p.size / 2, -p.size * 0.36);
+          ctx.lineTo(p.size * 0.42, -p.size * 0.46);
+          ctx.lineTo(p.size / 2, p.size * 0.3);
+          ctx.lineTo(-p.size * 0.1, p.size * 0.48);
+          ctx.lineTo(-p.size * 0.44, p.size * 0.22);
+          ctx.closePath();
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "rgba(255,180,90,0.55)";
+          ctx.fillRect(-p.size * 0.2, -p.size * 0.16, p.size * 0.36, p.size * 0.22);
+        } else {
+          if (p.life < 0.18) { ctx.beginPath(); ctx.moveTo(-p.size / 2, -p.size / 2); ctx.lineTo(0, -p.size * 0.62); ctx.lineTo(p.size / 2, -p.size / 2); ctx.closePath(); ctx.fill(); }
+          ctx.fillRect(-p.size / 2, -p.size / 2 + (p.life < 0.18 ? p.size * 0.12 : 0), p.size, p.size * 0.72);
+        }
+        ctx.restore();
+      } else if (p.shape === "ember") {
+        ctx.globalAlpha = a * 0.9;
+        ctx.shadowColor = "rgba(255,120,40,0.95)";
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(1.5, p.size * a), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      } else if (p.shape === "meteorChunk") {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.beginPath();
+        ctx.moveTo(-p.size, -p.size * 0.3);
+        ctx.lineTo(-p.size * 0.1, -p.size);
+        ctx.lineTo(p.size * 0.9, -p.size * 0.4);
+        ctx.lineTo(p.size * 0.7, p.size * 0.7);
+        ctx.lineTo(-p.size * 0.5, p.size * 0.9);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       } else if (p.shape === "streak") {
         var spd = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
@@ -846,6 +1138,163 @@
     }
     ctx.globalAlpha = 1;
     ctx.textBaseline = "alphabetic";
+  };
+
+  // ---------- v2.3 绘制：陨石、预警、火球、焦痕、裂痕、暗角 ----------
+  Renderer.prototype._drawScorches = function () {
+    var ctx = this.ctx;
+    for (var i = 0; i < this.scorches.length; i++) {
+      var s = this.scorches[i];
+      var a = Math.max(0, 1 - s.life / s.maxLife);
+      ctx.save();
+      ctx.globalAlpha = 0.55 * a;
+      var g = ctx.createRadialGradient(s.x, s.y + 4, 2, s.x, s.y + 4, s.r);
+      g.addColorStop(0, "rgba(14,12,14,0.95)");
+      g.addColorStop(0.6, "rgba(22,18,18,0.75)");
+      g.addColorStop(1, "rgba(20,18,18,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y + 4, s.r, s.r * 0.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  Renderer.prototype._drawFireballs = function () {
+    var ctx = this.ctx;
+    for (var i = 0; i < this.fireballs.length; i++) {
+      var f = this.fireballs[i];
+      var p = Math.max(0, Math.min(1, f.life / f.maxLife));
+      var grow = p < 0.18 ? p / 0.18 : 1;
+      var fade = p < 0.18 ? 1 : Math.max(0, 1 - (p - 0.18) / 0.82);
+      var rr = f.r * (0.25 + 0.75 * grow);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      var g = ctx.createRadialGradient(f.x - rr * 0.15, f.y - rr * 0.15, rr * 0.05, f.x, f.y, rr);
+      g.addColorStop(0, "rgba(255,255,245,1)");
+      g.addColorStop(0.28, "rgba(255,225,140,0.95)");
+      g.addColorStop(0.6, "rgba(255,130,40,0.8)");
+      g.addColorStop(0.85, "rgba(170,40,20,0.5)");
+      g.addColorStop(1, "rgba(90,20,10,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(f.x, f.y, rr, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  Renderer.prototype._drawCracks = function () {
+    var ctx = this.ctx;
+    for (var i = 0; i < this.cracks.length; i++) {
+      var c = this.cracks[i];
+      var p = Math.max(0, Math.min(1, c.life / c.maxLife));
+      var rgba = p < 0.4 ? "255,245,225" : "255,110,60";
+      var a = Math.max(0, 1 - p);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = "rgba(" + rgba + ",0.95)";
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (var j = 0; j < c.lines.length; j++) {
+        var ln = c.lines[j];
+        ctx.lineWidth = ln.width * (1 - p * 0.4);
+        ctx.beginPath();
+        for (var k = 0; k < ln.pts.length; k++) {
+          if (k === 0) ctx.moveTo(ln.pts[k].x, ln.pts[k].y); else ctx.lineTo(ln.pts[k].x, ln.pts[k].y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  };
+
+  Renderer.prototype._drawMeteors = function (game) {
+    var field = game.meteorField;
+    if (!field || game.phase !== "FLYING") return;
+    var ctx = this.ctx, t = this.time, i, k;
+    // 顶部预警：闪烁箭头 + 「陨石」+ 细虚线
+    var warns = field.warnings();
+    for (i = 0; i < warns.length; i++) {
+      var w = warns[i];
+      var blink = 0.55 + 0.45 * Math.sin(t * 24 + w.id * 1.7);
+      ctx.save();
+      ctx.setLineDash([10, 10]);
+      ctx.strokeStyle = "rgba(255,80,70," + (0.3 + 0.35 * blink).toFixed(3) + ")";
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(w.x, 120); ctx.lineTo(w.x, 300); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.55 + 0.45 * blink;
+      ctx.fillStyle = "#ff5f5f";
+      ctx.beginPath();
+      ctx.moveTo(w.x, 388); ctx.lineTo(w.x - 30, 336); ctx.lineTo(w.x - 11, 336); ctx.lineTo(w.x - 11, 300); ctx.lineTo(w.x + 11, 300); ctx.lineTo(w.x + 11, 336); ctx.lineTo(w.x + 30, 336); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "rgba(8,12,28,0.82)";
+      roundRect(ctx, w.x - 58, 392, 116, 42, 21); ctx.fill();
+      ctx.strokeStyle = "#ff5f5f"; ctx.lineWidth = 2.5;
+      roundRect(ctx, w.x - 58, 392, 116, 42, 21); ctx.stroke();
+      ctx.fillStyle = "#ffd0c0";
+      ctx.font = "900 26px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("陨石", w.x, 414);
+      var wp = 1 - Math.max(0, Math.min(1, w.warnLeft / Math.max(0.01, w.warnMax)));
+      ctx.fillStyle = "rgba(255,95,95,0.25)";
+      roundRect(ctx, w.x - 40, 442, 80, 6, 3); ctx.fill();
+      ctx.fillStyle = "#ff6b6b";
+      roundRect(ctx, w.x - 40, 442, 80 * wp, 6, 3); ctx.fill();
+      ctx.restore();
+    }
+    // 下落中的陨石：不规则多边形岩体 + 暗红裂纹 + 迎风面炽热渐变 + 旋转
+    var list = field.list();
+    for (i = 0; i < list.length; i++) {
+      var m = list[i];
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      // 拖尾光晕（沿速度反方向拉长）
+      var halo = ctx.createRadialGradient(0, 0, m.r * 0.3, 0, 0, m.r * 2.0);
+      halo.addColorStop(0, "rgba(255,150,60,0.6)");
+      halo.addColorStop(0.5, "rgba(255,90,30,0.25)");
+      halo.addColorStop(1, "rgba(255,60,20,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(0, 0, m.r * 2.0, 0, Math.PI * 2); ctx.fill();
+      ctx.rotate(m.rot || 0);
+      ctx.beginPath();
+      for (k = 0; k < m.poly.length; k++) {
+        var v = m.poly[k];
+        var px = Math.cos(v.a) * v.rad, py = Math.sin(v.a) * v.rad;
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      var rg = ctx.createLinearGradient(0, -m.r, 0, m.r);
+      rg.addColorStop(0, "#ffb347");
+      rg.addColorStop(0.32, "#b85a2a");
+      rg.addColorStop(0.62, "#56545e");
+      rg.addColorStop(1, "#23242c");
+      ctx.fillStyle = rg;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(30,30,38,0.9)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      // 暗红裂纹
+      ctx.strokeStyle = "rgba(255,90,50,0.9)";
+      ctx.lineWidth = 2.6; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(-m.r * 0.45, -m.r * 0.1); ctx.lineTo(-m.r * 0.05, m.r * 0.16); ctx.lineTo(m.r * 0.38, -m.r * 0.18); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-m.r * 0.05, m.r * 0.16); ctx.lineTo(m.r * 0.16, m.r * 0.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-m.r * 0.45, -m.r * 0.1); ctx.lineTo(-m.r * 0.55, m.r * 0.3); ctx.stroke();
+      ctx.restore();
+    }
+  };
+
+  Renderer.prototype._drawVignette = function () {
+    var v = this.vignette;
+    if (!v) return;
+    var ctx = this.ctx;
+    var p = Math.max(0, Math.min(1, v.life / v.maxLife));
+    var a = v.strength * (1 - p);
+    if (a <= 0) return;
+    var g = ctx.createRadialGradient(W / 2, H / 2, 420, W / 2, H / 2, 1180);
+    g.addColorStop(0, "rgba(" + v.color + ",0)");
+    g.addColorStop(0.62, "rgba(" + v.color + "," + (a * 0.35).toFixed(3) + ")");
+    g.addColorStop(1, "rgba(" + v.color + "," + a.toFixed(3) + ")");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
   };
 
   // ---------- HUD ----------
@@ -921,7 +1370,7 @@
     }
 
     // 右侧矿区目标面板
-    var vx = 746, vy = 250, vw = 300, vh = 232;
+    var vx = 746, vy = 250, vw = 300, vh = 274;
     ctx.fillStyle = C.panel;
     roundRect(ctx, vx, vy, vw, vh, 18); ctx.fill();
     ctx.strokeStyle = C.panelBorder;
@@ -939,7 +1388,8 @@
       ["着陆区宽", (zone.safeWidth || 140) + " px", C.ink],
       ["矿区重力", (zone.gravity || cfg.gravity) + " px/s²", C.ink],
       ["基础矿石", "★" + (zone.baseOre || 0) + " · ★★★ ×1.6", C.gold],
-      ["月核零件", (zone.baseParts || 0) > 0 ? "★" + zone.baseParts + " · ★★★ +1" : "★★★ 才掉落", (zone.baseParts || 0) > 0 ? C.cyan : C.inkDim]
+      ["月核零件", (zone.baseParts || 0) > 0 ? "★" + zone.baseParts + " · ★★★ +1" : "★★★ 才掉落", (zone.baseParts || 0) > 0 ? C.cyan : C.inkDim],
+      ["躲过陨石", (game.meteorField ? game.meteorField.dodged : 0) + " 颗", C.cyan]
     ];
     for (var r = 0; r < rows.length; r++) {
       var ry = vy + 76 + r * 38;
@@ -1108,8 +1558,11 @@
     ctx.font = fontOf(size);
     var w = ctx.measureText(text).width;
     if (w > maxW) { size = Math.max(40, Math.floor(size * maxW / w)); ctx.font = fontOf(size); }
-    // 弹性砸入 → 轻微呼吸 → 上移淡出
-    var scale = 1, alpha = 1, dy = 0;
+    // v2.3 2 秒贴纸时间轴：0–0.12s 弹性砸入；0.12–0.55s 呼吸 ±1.5% + 逐字摇摆 ±2.2px；
+    // 0.55–1.55s 停留（呼吸收窄到 ±0.8%、摇摆衰减到 0）；1.55–2.0s 上移 40px 淡出
+    var scale = 1, alpha = 1, dy = 0, wobAmp = 0;
+    var fadeDur = Math.min(0.45, life * 0.3);
+    var fadeStart = Math.max(0.55, life - fadeDur);
     if (age < 0.12) {
       var p = Math.max(0, age / 0.12);
       var c1 = 1.70158, c3 = c1 + 1;
@@ -1118,10 +1571,16 @@
       alpha = Math.min(1, 0.25 + p * 1.6);
     } else if (age < 0.55) {
       scale = 1 + Math.sin((age - 0.12) * 12) * 0.015;
+      wobAmp = 2.2;
+    } else if (age < fadeStart) {
+      var hp = (age - 0.55) / Math.max(0.01, fadeStart - 0.55);
+      scale = 1 + Math.sin((age - 0.55) * 8) * 0.008 * (1 - hp * 0.35);
+      wobAmp = 2.2 * Math.max(0, 1 - hp * 2.2);
     } else {
-      var p2 = Math.min(1, (age - 0.55) / Math.max(0.01, life - 0.55));
+      var p2 = Math.min(1, (age - fadeStart) / Math.max(0.01, fadeDur));
       dy = -40 * p2;
       alpha = 1 - p2;
+      wobAmp = 0;
     }
     var mainCol = st.success ? "#ffd45c" : "#ff6b6b";
     var glowCol = st.success ? "rgba(255,200,80,0.9)" : "rgba(255,90,90,0.85)";
@@ -1169,7 +1628,7 @@
     for (var i = 0; i < len; i++) {
       var ch = chars[i];
       var cw = ctx.measureText(ch).width;
-      var wobble = Math.sin((this.time * 9 + i * 0.9)) * (age < 0.6 ? 2.2 : 0);
+      var wobble = Math.sin((this.time * 9 + i * 0.9)) * wobAmp;
       ctx.fillText(ch, cx0 + cw / 2, wobble);
       cx0 += cw;
     }
@@ -1206,6 +1665,9 @@
     ctx.font = "600 28px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("← → 平移飞船 · ↑ / 空格 主推进（手机：左下左移/右移 + 右下推）", W / 2, 950);
     ctx.fillText("矿区：" + (zone.name || "") + " · 重力 " + (zone.gravity || 130) + " px/s²", W / 2, 1000);
+    ctx.fillStyle = "rgba(255,150,130,0.9)";
+    ctx.font = "700 28px 'PingFang SC','Microsoft YaHei',sans-serif";
+    ctx.fillText("注意头顶陨石：盯紧红色预警箭头，左右平移躲避！", W / 2, 1050);
   };
 
   function drawTextShadow(ctx, text, x, y, font, color) {
@@ -1226,21 +1688,32 @@
     this.time += realDt;
     this._terrain = game.terrain;
 
-    // v2.2 慢动作：触发后 0.2s 内特效时间先 ×0.05 顿帧，再 1.3 倍回弹（真实时间计时，不影响物理与 resultDelay）
+    // v2.3 慢动作（真实时间计时，不影响物理与 resultDelay）：
+    // 成功：0.2s 内特效时间 ×0.05 顿帧 → 末端回弹 1.3；失败：320ms = 60ms 定格（0 倍）→ 40ms 回弹 1.25 → 线性回 1.0
     var fb = this._fb();
     var fxDt = realDt;
     if (this.slowmoLeft > 0 && !this.reducedMotion) {
-      var total = (fb.slowmoMs != null ? fb.slowmoMs : 200) / 1000;
-      var sc = fb.slowmoScale != null ? fb.slowmoScale : 0.05;
-      var rb = fb.slowmoRebound != null ? fb.slowmoRebound : 1.3;
-      this.slowmoLeft = Math.max(0, this.slowmoLeft - realDt);
+      var total = this.slowmoTotal || ((fb.slowmoMs != null ? fb.slowmoMs : 200) / 1000);
       var elapsed = total - this.slowmoLeft;
-      if (this.slowmoLeft <= 0 || elapsed >= total) { this.slowmoLeft = 0; this.fxTimeScale = 1; }
-      else {
+      this.slowmoLeft = Math.max(0, this.slowmoLeft - realDt);
+      if (this.slowmoLeft <= 0) { this.fxTimeScale = 1; }
+      else if (this.slowmoMode === "fail") {
+        var fr = this.slowmoFreeze || 0.06, scF = this.slowmoScale, rbF = this.slowmoRebound, riseMs = 0.04;
+        if (elapsed < fr) this.fxTimeScale = 0;
+        else if (elapsed < fr + riseMs) this.fxTimeScale = scF + (rbF - scF) * ((elapsed - fr) / riseMs);
+        else {
+          var fallStart = fr + riseMs, span = Math.max(0.01, total - fallStart);
+          var k2 = Math.min(1, (elapsed - fallStart) / span);
+          this.fxTimeScale = rbF + (1 - rbF) * k2;
+        }
+      } else {
+        var scS = this.slowmoScale != null ? this.slowmoScale : 0.05;
+        var rbS = this.slowmoRebound != null ? this.slowmoRebound : 1.3;
         var holdEnd = total * 0.6;
-        if (elapsed < holdEnd) this.fxTimeScale = sc;
-        else this.fxTimeScale = sc + (rb - sc) * ((elapsed - holdEnd) / (total - holdEnd));
+        if (elapsed < holdEnd) this.fxTimeScale = scS;
+        else this.fxTimeScale = scS + (rbS - scS) * Math.min(1, (elapsed - holdEnd) / Math.max(0.01, total - holdEnd));
       }
+      if (this.slowmoLeft <= 0) this.fxTimeScale = 1;
       fxDt = realDt * this.fxTimeScale;
     } else {
       this.slowmoLeft = 0;
@@ -1248,7 +1721,7 @@
     }
     dt = fxDt;
 
-    // 更新粒子 / 环 / 文本 / 消息
+    // 更新粒子 / 环 / 文本 / 消息 / v2.3 失败特效
     var i;
     for (i = this.particles.length - 1; i >= 0; i--) {
       var p = this.particles[i];
@@ -1271,6 +1744,32 @@
       this.beams[i].life += dt;
       if (this.beams[i].life >= this.beams[i].maxLife) this.beams.splice(i, 1);
     }
+    for (i = this.fireballs.length - 1; i >= 0; i--) {
+      this.fireballs[i].life += dt;
+      if (this.fireballs[i].life >= this.fireballs[i].maxLife) this.fireballs.splice(i, 1);
+    }
+    for (i = this.cracks.length - 1; i >= 0; i--) {
+      this.cracks[i].life += dt;
+      if (this.cracks[i].life >= this.cracks[i].maxLife) this.cracks.splice(i, 1);
+    }
+    for (i = this.scorches.length - 1; i >= 0; i--) {
+      this.scorches[i].life += dt;
+      if (this.scorches[i].life >= this.scorches[i].maxLife) this.scorches.splice(i, 1);
+    }
+    for (i = this.wreckFalls.length - 1; i >= 0; i--) {
+      var wf = this.wreckFalls[i];
+      wf.delay -= realDt;
+      if (wf.delay <= 0) {
+        // 陨石命中后残骸约 0.6s 落地：二次尘爆（6 团尘 + 小尘环）+ 焦痕
+        var wgy = wf.groundY != null ? wf.groundY : wf.y;
+        if (!this.reducedMotion) this.scorches.push({ x: wf.x, y: wgy, life: 0, maxLife: 2.5, r: 64 });
+        this.ring(wf.x, wgy, { color: "rgba(220,200,170,0.85)", r0: 10, r1: 190, life: 0.55, width: 6 });
+        for (var wj = 0; wj < 6; wj++) {
+          this.spawn(wf.x + (Math.random() - 0.5) * 90, wgy - 6, { color: "#8a867c", shape: "smoke", speed: 110, life: 1.0, gravity: -40, size: 22, drag: 1.6, angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.8 });
+        }
+        this.wreckFalls.splice(i, 1);
+      }
+    }
     if (this.giftBanner) {
       this.giftBanner.life += realDt;
       if (this.giftBanner.life >= this.giftBanner.maxLife) this.giftBanner = null;
@@ -1284,17 +1783,40 @@
       this.feed[i].life -= realDt;
       if (this.feed[i].life <= 0) this.feed.splice(i, 1);
     }
-    this.flash = Math.max(0, this.flash - dt * 1.8);
-    this.shake = Math.max(0, this.shake - dt * 1.6);
+    // 白 → 橙红双帧闪
+    if (this.flashSwitch) {
+      this.flashSwitch.left -= realDt;
+      if (this.flashSwitch.left <= 0) {
+        this.flashColor = this.flashSwitch.color;
+        this.flashSwitch = null;
+      }
+    }
+    this.flash = Math.max(0, this.flash - dt * (this.flashDecay || 1.8));
+    // 余震：0.30s 后 0.25s 的 0.5 强度
+    if (this.aftershock) {
+      this.aftershock.delay -= realDt;
+      if (this.aftershock.delay <= 0) {
+        this.shake = Math.max(this.shake, this.aftershock.strength);
+        this.shakeDecay = this.aftershock.strength / Math.max(0.05, this.aftershock.dur);
+        this.aftershock = null;
+      }
+    }
+    this.shake = Math.max(0, this.shake - dt * (this.shakeDecay || 1.6));
+    if (this.vignette) {
+      this.vignette.life += realDt;
+      if (this.vignette.life >= this.vignette.maxLife) this.vignette = null;
+    }
 
     // 推进粒子
     if (game.phase === "FLYING") {
       var f = game.physics.flags, sp = game.physics;
+      var shipTier = (game.progress && game.progress.shipTier) ? game.progress.shipTier() : 1;
       if (f.thrusting || f.burst) {
         this.thrustAcc += dt;
         while (this.thrustAcc > 0.03) {
           this.thrustAcc -= 0.03;
-          this.spawn(sp.x + (Math.random() - 0.5) * 10, sp.y + 36, { color: Math.random() < 0.5 ? "#ffd15c" : "#ff8a3a", speed: 150, life: 0.5, gravity: 60, angle: Math.PI / 2 + (Math.random() - 0.5) * 0.7, size: 5 });
+          var thCols = shipTier >= 6 ? ["#bfefff", "#5fd0ff", "#ffffff"] : ["#ffd15c", "#ff8a3a"];
+          this.spawn(sp.x + (Math.random() - 0.5) * 10, sp.y + 36, { color: thCols[Math.floor(Math.random() * thCols.length)], speed: 150, life: 0.5, gravity: 60, angle: Math.PI / 2 + (Math.random() - 0.5) * 0.7, size: 5 });
         }
         if (f.thrusting) {
           var gy = game.terrain.groundY(sp.x);
@@ -1315,19 +1837,42 @@
           this.spawn(sp.x + Math.cos(ang) * 72, sp.y + Math.sin(ang) * 72, { color: "#7fd3ff", speed: 30, life: 0.6, gravity: -20, angle: ang + Math.PI, size: 4 });
         }
       } else this.steadyAcc = 0;
+      // v2.3 陨石拖尾粒子（橙红）
+      if (game.meteorField) {
+        var mlist = game.meteorField.list();
+        for (var mi = 0; mi < mlist.length; mi++) {
+          var mm = mlist[mi];
+          if (Math.random() < 0.75) {
+            this.spawn(mm.x - mm.vx * 0.03 + (Math.random() - 0.5) * mm.r, mm.y - mm.vy * 0.03 + (Math.random() - 0.5) * mm.r, { color: Math.random() < 0.5 ? "#ffb347" : "#ff6a1a", shape: "ember", speed: 40, life: 0.55, gravity: -30, size: 5, drag: 1.4 });
+          }
+        }
+      }
     }
 
     ctx.save();
     if (this.shake > 0) {
-      ctx.translate((Math.random() - 0.5) * 22 * this.shake, (Math.random() - 0.5) * 22 * this.shake);
+      var shX = (Math.random() - 0.5) * 22 * this.shake, shY = (Math.random() - 0.5) * 22 * this.shake;
+      if (this.shakeRotActive) {
+        ctx.translate(W / 2 + shX, H / 2 + shY);
+        var fxr = this._failFx();
+        ctx.rotate((Math.random() - 0.5) * 0.042 * (fxr.rotShake || 0.6) * Math.min(1, this.shake));
+        ctx.translate(-W / 2, -H / 2);
+      } else {
+        ctx.translate(shX, shY);
+      }
     }
     this._drawBackground(game);
     this._drawTerrain(game);
+    this._drawScorches();
+    this._drawMeteors(game);
     this._drawBeams();
     this._drawShip(game);
     this._drawFx();
+    this._drawFireballs();
     ctx.restore();
 
+    this._drawVignette();
+    this._drawCracks();
     if (this.flash > 0) {
       ctx.fillStyle = "rgba(" + (this.flashColor || "255,220,180") + "," + Math.min(1, this.flash).toFixed(3) + ")";
       ctx.fillRect(0, 0, W, H);

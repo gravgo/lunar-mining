@@ -1,7 +1,8 @@
-// 登陆月球 v2.2 解压反馈版 · 游戏状态机：船坞 HANGAR / 矿区选择 MAP / 倒计时 / 着陆采矿 FLYING / 结算 RESULT
-// 玩法：玩家手动操控飞船（左右平移 + 主推进减速）落进绿色着陆区；飞船自动保持垂直
+// 登陆月球 v2.3 五项新功能版 · 游戏状态机：船坞 HANGAR / 矿区选择 MAP / 倒计时 / 着陆采矿 FLYING / 结算 RESULT
+// 玩法：玩家手动操控飞船（左右平移 + 主推进减速）落进绿色着陆区；飞船自动保持垂直；飞行中需躲避空中陨石（撞击一击坠毁）
 // 成功按星级与矿区产出矿石、月核零件，失败扣维修费；R「重开本次着陆」作废本局：不扣维修费、不计成绩、不加着陆次数
 // v2.2：_finish() 抽签写入 result.fun（金句 / 标签 / 追加句 / 肉疼行 / 连击），失败文案按次交替「自嘲搞笑 / 温柔安慰」
+// v2.3：陨石（meteorField）按矿区等级加压；result 增 hitBy / dodged / nearMiss / shipTier；被陨石击中用 failMeteor 文案池
 (function (root) {
   "use strict";
 
@@ -28,6 +29,7 @@
     this.failCount = 0;      // 失败次数（含超时）：奇数抽「自嘲搞笑」、偶数抽「温柔安慰」
     this.successStreak = 0;  // 连续成功次数：失败 / R 重开清零，3 的倍数触发连击彩蛋
     this._lastPick = {};     // 每个文案池上一次抽到的句子（避免连续重复）
+    this.meteorField = null; // v2.3：本局陨石场（每局按地形种子重建）
   }
 
   Game.prototype._resetInput = function () {
@@ -104,6 +106,13 @@
     this.elapsed = 0;
     this._resetInput();
     this.result = null;
+    // v2.3：空中陨石场（每局按地形种子重建，R 重开换种子 → 换陨石序列）
+    if (root.Lunar.MeteorField && cfg.meteors && cfg.meteors.enabled !== false) {
+      this.meteorField = new root.Lunar.MeteorField(cfg, zone, terrain.seed, this.zoneId);
+      this.meteorField.terrain = terrain;
+    } else {
+      this.meteorField = null;
+    }
   };
 
   Game.prototype._beginCountdown = function (seed, restart) {
@@ -172,6 +181,12 @@
       fun.line = this._pickCopy("failTimeout", 0);
       fun.label = "超时打卡";
       fun.tag = "timeout";
+    } else if (this.result && this.result.hitBy === "meteor" && fb.copy && fb.copy.failMeteor && fb.copy.failMeteor.length) {
+      // v2.3：被陨石击中 → 专属 failMeteor 文案池与标签
+      fun.pool = "failMeteor";
+      fun.line = this._pickCopy("failMeteor", 0);
+      fun.label = "轰！被陨石签收";
+      fun.tag = "failMeteor";
     } else {
       var selfTurn = this.failCount % 2 === 1;
       fun.pool = selfTurn ? "failSelf" : "failComfort";
@@ -221,10 +236,12 @@
 
   Game.prototype._finish = function (success, reasons, collision) {
     var p = this.physics, sr = this.cfg.starRules;
+    reasons = reasons || [];
     var vy = Math.abs(p.vy), vx = Math.abs(p.vx);
     var offset = Math.abs(p.x - this.terrain.safe.center);
     var halfW = this.terrain.safe.width / 2;
     var timeout = !success && !collision && reasons.some(function (r) { return String(r).indexOf("任务超时") >= 0; });
+    var hitByMeteor = !success && reasons.some(function (r) { return String(r).indexOf("被陨石击中") >= 0; });
     var stars = 0;
     if (success) {
       var t3 = (sr && sr.three) || { vy: 45, vx: 30, offsetRatio: 0.35, minFuel: 15 };
@@ -239,15 +256,20 @@
       reasons: reasons.slice(),
       reasonText: reasons.length ? reasons.join("、") : "稳稳落在着陆区",
       timeout: timeout,
+      hitBy: hitByMeteor ? "meteor" : null,
+      dodged: this.meteorField ? this.meteorField.dodged : 0,
+      nearMiss: this.meteorField ? this.meteorField.nearMiss : 0,
+      shipTier: (this.progress && this.progress.shipTier) ? this.progress.shipTier() : 1,
       elapsed: this.elapsed, fuelLeft: p.fuel, fuelMax: p.fuelMax,
       vy: p.vy, vx: p.vx, impactSpeed: Math.sqrt(p.vy * p.vy + p.vx * p.vx), offset: offset,
       zone: this.terrain.zoneAt(p.x), x: p.x, y: p.y,
       round: this.round, zoneId: this.zoneId, zoneName: zone.name || "",
       seed: this.terrain.seed,
-      collisionGroundY: collision ? collision.groundY : null,
+      collisionGroundY: collision && collision.groundY != null ? collision.groundY : null,
       rewards: null,
       fun: null
     };
+    if (this.meteorField) this.meteorField.active = false;
     if (this.progress) this.progress.applyResult(this.result);
     // v2.2：更新会话计数并抽签（在 applyResult 之后，才能读到 rewards.firstClear）
     if (success) { this.successStreak += 1; } else { this.successStreak = 0; this.failCount += 1; }
@@ -273,6 +295,25 @@
 
     this.elapsed += dt;
     this.physics.step(dt, this.input, {});
+
+    // v2.3：先步进陨石（预警 / 下落 / 碰撞），再判定着陆碰撞
+    if (this.meteorField) {
+      var mr = this.meteorField.step(dt, this.physics, this.terrain);
+      var si, li;
+      for (si = 0; si < mr.spawned.length; si++) this._emit("meteor_spawn", mr.spawned[si]);
+      for (li = 0; li < mr.landed.length; li++) this._emit("meteor_land", mr.landed[li]);
+      if (mr.dodgedEvents && mr.dodgedEvents.length) {
+        for (var di = 0; di < mr.dodgedEvents.length; di++) {
+          this._emit("meteor_dodge", { id: mr.dodgedEvents[di].id, nearMiss: mr.dodgedEvents[di].nearMiss, dodged: this.meteorField.dodged, nearMissTotal: this.meteorField.nearMiss });
+        }
+      }
+      if (mr.hit) {
+        this._emit("meteor_hit", mr.hit);
+        var hx = this.physics.x, hy = this.physics.y;
+        this._finish(false, ["被陨石击中"], { groundY: this.terrain.groundY(hx), x: hx, y: hy, meteor: true, meteorX: mr.hit.x, meteorY: mr.hit.y });
+        return;
+      }
+    }
 
     var col = this.physics.checkCollision(this.terrain);
     if (col) { this._judgeLanding(col); return; }

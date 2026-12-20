@@ -1,13 +1,13 @@
-// 登陆月球 · 全局配置（v2.2 解压反馈版；与 config/game.json 同步维护；file:// 下无法 fetch，故内联）
+// 登陆月球 · 全局配置（v2.3.0；与 config/game.json 同步维护；file:// 下无法 fetch，故内联）
 (function (root) {
   "use strict";
   root.LUNAR_CONFIG = {
-  "version": "2.2.0",
+  "version": "2.3.0",
   "meta": {
     "title": "登陆月球",
     "subtitle": "月面采矿养成",
     "mode": "单机养成小游戏 / 2D 轻量物理",
-    "notice": "v2.2 解压反馈版：成功/失败都会弹出全屏金句贴纸 + WebAudio 合成音效 + 震屏 + 0.2 秒慢动作，结算卡显示同一句「今日金句」；内置 186 条离线文案（夸爽/搞笑混搭、自嘲/安慰交替、首通与超时专属），全部离线可用。v2.1 平移操控与手机三键不变。"
+    "notice": "v2.3 五项新功能版：金句贴纸 2 秒、空中陨石（3 级矿区起加压）、飞船 9 级（部件 Lv.1~9，评分 6~54，9 档外观）、离线 AI 升级助手（零 Token）、本机排行榜；失败特效增强（火球 / 冲击波 / 震屏 / 裂痕 / 合成音）；离线文案 198 条。"
   },
   "world": {
     "width": 1080,
@@ -80,10 +80,10 @@
     },
     "drill": {
       "name": "钻探机",
-      "desc": "矿石产量 +12%/级，每 3 级月核零件 +1"
+      "desc": "矿石 +12%/级；4、7 级各 +1 零件，9 级再 +1（满级共 +3）"
     }
   },
-  "partMaxLevel": 6,
+  "partMaxLevel": 9,
   "upgrade": {
     "oreBase": 20,
     "orePow": 1.3,
@@ -100,7 +100,8 @@
     "stabilizerDampPerLevel": 0.12,
     "rcsAccelPerLevel": 25,
     "drillOrePerLevel": 0.12,
-    "drillPartsEvery": 3
+    "drillPartsEvery": 3,
+    "drillPartsLevel9Bonus": 1
   },
   "economy": {
     "starMult": [
@@ -116,9 +117,9 @@
     "slowmoScale": 0.05,
     "slowmoRebound": 1.3,
     "resultDelay": {
-      "success": 0.9,
-      "fail": 1.5,
-      "timeout": 1.2
+      "success": 2,
+      "fail": 2.2,
+      "timeout": 2
     },
     "shake": {
       "three": 0.32,
@@ -143,7 +144,7 @@
       "y": 560,
       "maxWidth": 940,
       "fontBase": 112,
-      "life": 1.0
+      "life": 2
     },
     "bigBadgeOre": 10,
     "copy": {
@@ -351,6 +352,52 @@
         "normal": "维修费 -{n}，钱包在滴血…",
         "zero": "维修费 0，穷得刚刚好。",
         "bigBadge": "肉疼加倍 · 下次轻点砸"
+      },
+      "failMeteor": [
+        "陨石：顺路签收！",
+        "天上掉下个锤子！",
+        "陨石精准投递！",
+        "这波是免费改装！",
+        "月球快递，签收失败。",
+        "躲得过初一，躲不过陨石",
+        "飞船：我被星星追尾了",
+        "不怪你，怪月球抛石机。",
+        "抬头！流星要付费了！",
+        "下次盯紧预警箭头呀",
+        "陨石没长眼，别硬碰",
+        "月亮：铁饼来喽！"
+      ]
+    },
+    "failFx": {
+      "enabled": true,
+      "slowmoMs": 320,
+      "freezeMs": 60,
+      "slowmoScale": 0.04,
+      "rebound": 1.25,
+      "shake": 1.8,
+      "aftershock": 0.5,
+      "aftershockDelay": 0.3,
+      "rotShake": 0.6,
+      "flash": 1,
+      "vignette": 0.45,
+      "fireball": true,
+      "rings": 5,
+      "sparks": 110,
+      "drips": 30,
+      "debris": 46,
+      "bigDebris": 6,
+      "smoke": 28,
+      "puffs": 10,
+      "cracks": 7,
+      "meteorChunks": 8,
+      "wreckFallMs": 600,
+      "mobileScale": 0.85,
+      "timeout": {
+        "shake": 0.22,
+        "flash": 0.3,
+        "vignette": 0.4,
+        "puffs": 12,
+        "blink": 2
       }
     }
   },
@@ -386,7 +433,7 @@
       "baseOre": 40,
       "baseParts": 0,
       "repairCost": 6,
-      "unlockScore": 8,
+      "unlockScore": 12,
       "desc": "丘陵与陨石坑交错，产出翻倍"
     },
     "storm": {
@@ -403,7 +450,7 @@
       "baseOre": 70,
       "baseParts": 1,
       "repairCost": 10,
-      "unlockScore": 14,
+      "unlockScore": 21,
       "desc": "裂谷深处埋着月核零件"
     },
     "rain": {
@@ -420,7 +467,7 @@
       "baseOre": 110,
       "baseParts": 2,
       "repairCost": 16,
-      "unlockScore": 22,
+      "unlockScore": 33,
       "desc": "矿脉密集，着陆区窄小"
     },
     "south": {
@@ -437,7 +484,7 @@
       "baseOre": 170,
       "baseParts": 4,
       "repairCost": 24,
-      "unlockScore": 30,
+      "unlockScore": 45,
       "desc": "最终试炼：高重力、窄着陆区、强初始横速"
     }
   },
@@ -450,6 +497,143 @@
   ],
   "startZone": "calm",
   "saveKey": "lunar_mining_v2_save",
-  "logicHz": 60
+  "logicHz": 60,
+  "shipLevels": {
+    "thresholds": [
+      6,
+      12,
+      18,
+      24,
+      30,
+      36,
+      42,
+      48,
+      54
+    ],
+    "names": [
+      "雏鹰号",
+      "鎏金号",
+      "双舷号",
+      "猎隼号",
+      "铁壁号",
+      "流光号",
+      "旭日号",
+      "天眼号",
+      "月神号"
+    ]
+  },
+  "meteors": {
+    "enabled": true,
+    "warnTime": 0.8,
+    "hitRadius": 26,
+    "hitScale": 0.8,
+    "nearMiss": 26,
+    "dodgeScore": 20,
+    "fairnessGap": 110,
+    "byShipLevel": false,
+    "zones": {
+      "calm": {
+        "intervalMin": 4.6,
+        "intervalMax": 6.4,
+        "vyMin": 150,
+        "vyMax": 210,
+        "vxRatio": 0.25,
+        "radiusMin": 24,
+        "radiusMax": 34,
+        "maxAlive": 1,
+        "doubleChance": 0,
+        "firstDelay": 2.4
+      },
+      "hills": {
+        "intervalMin": 3.6,
+        "intervalMax": 5.2,
+        "vyMin": 180,
+        "vyMax": 250,
+        "vxRatio": 0.3,
+        "radiusMin": 26,
+        "radiusMax": 38,
+        "maxAlive": 1,
+        "doubleChance": 0,
+        "firstDelay": 2
+      },
+      "storm": {
+        "intervalMin": 2.4,
+        "intervalMax": 3.6,
+        "vyMin": 220,
+        "vyMax": 300,
+        "vxRatio": 0.38,
+        "radiusMin": 28,
+        "radiusMax": 42,
+        "maxAlive": 2,
+        "doubleChance": 0.1,
+        "firstDelay": 1.6
+      },
+      "rain": {
+        "intervalMin": 1.8,
+        "intervalMax": 2.8,
+        "vyMin": 260,
+        "vyMax": 350,
+        "vxRatio": 0.45,
+        "radiusMin": 30,
+        "radiusMax": 46,
+        "maxAlive": 3,
+        "doubleChance": 0.18,
+        "firstDelay": 1.4
+      },
+      "south": {
+        "intervalMin": 1.3,
+        "intervalMax": 2.1,
+        "vyMin": 300,
+        "vyMax": 410,
+        "vxRatio": 0.55,
+        "radiusMin": 32,
+        "radiusMax": 50,
+        "maxAlive": 3,
+        "doubleChance": 0.28,
+        "firstDelay": 1.2
+      }
+    }
+  },
+  "rank": {
+    "saveKey": "lunar_mining_rank_v1",
+    "topN": 10,
+    "keepRecords": 50,
+    "defaultName": "月面机长",
+    "nameMax": 8,
+    "score": {
+      "baseOreMult": 10,
+      "starMult": [
+        1,
+        1.3,
+        1.6
+      ],
+      "precisionMax": 60,
+      "fuelMult": 3,
+      "dodgeScore": 20,
+      "speedBase": 60,
+      "speedMult": 2
+    }
+  },
+  "aiUpgrade": {
+    "enabled": true,
+    "maxBatch": 5,
+    "costPartWeight": 25,
+    "prefKey": "lunar_mining_ai_pref_v1",
+    "weights": {
+      "engine": 1,
+      "tank": 0.85,
+      "gear": 0.9,
+      "stabilizer": 0.8,
+      "rcs": 0.85,
+      "drill": 0.75
+    },
+    "adjust": {
+      "heavyGravity": 135,
+      "narrowSafe": 110,
+      "meteorTier": 3,
+      "unlockGapScore": 2,
+      "lowOreRatio": 0.5
+    }
+  }
 };
 })(typeof window !== "undefined" ? window : globalThis);

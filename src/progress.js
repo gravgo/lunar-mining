@@ -1,4 +1,4 @@
-// 登陆月球 v2.1 平移操控版 · 养成进度：资源、部件升级、矿区解锁、采矿收益与本地存档
+// 登陆月球 v2.3 五项新功能版 · 养成进度：资源、部件升级（Lv.1~9）、矿区解锁、采矿收益、飞船等级与本地存档
 (function (root) {
   "use strict";
 
@@ -35,7 +35,7 @@
   Progress.prototype._sanitize = function (raw) {
     var d = this._defaults(), cfg = this.cfg;
     if (!raw || typeof raw !== "object") return d;
-    var maxLv = cfg.partMaxLevel || 6;
+    var maxLv = cfg.partMaxLevel || 9;
     var out = d;
     if (typeof raw.ore === "number" && isFinite(raw.ore)) out.ore = Math.max(0, Math.floor(raw.ore));
     if (typeof raw.parts === "number" && isFinite(raw.parts)) out.parts = Math.max(0, Math.floor(raw.parts));
@@ -82,18 +82,50 @@
     return this.state;
   };
 
-  // 飞船评分 = 全部部件等级之和（初始 6，满级 36），用于解锁矿区
+  // 飞船评分 = 全部部件等级之和（初始 6，满级 54），用于解锁矿区与判定外观档位
   Progress.prototype.score = function () {
     var lv = this.state.levels, s = 0;
     (this.cfg.partOrder || []).forEach(function (id) { s += lv[id] || 1; });
     return s;
   };
 
+  // 飞船外观档位（v2.3 B 方案：6 个部件 × 1~9 级，评分 6~54，共 9 档外观）
+  Progress.prototype._shipThresholds = function () {
+    return (this.cfg.shipLevels && this.cfg.shipLevels.thresholds) || [6, 12, 18, 24, 30, 36, 42, 48, 54];
+  };
+
+  Progress.prototype._shipNames = function () {
+    return (this.cfg.shipLevels && this.cfg.shipLevels.names) || ["雏鹰号", "鎏金号", "双舷号", "猎隼号", "铁壁号", "流光号", "旭日号", "天眼号", "月神号"];
+  };
+
+  Progress.prototype.maxScore = function () {
+    return (this.cfg.partOrder || []).length * ((this.cfg.partMaxLevel || 9));
+  };
+
+  Progress.prototype.shipTier = function () {
+    var th = this._shipThresholds(), sc = this.score(), tier = 1;
+    for (var i = 0; i < th.length; i++) if (sc >= th[i]) tier = i + 1;
+    return Math.max(1, Math.min(th.length, tier));
+  };
+
+  Progress.prototype.shipTierInfo = function () {
+    var th = this._shipThresholds(), names = this._shipNames();
+    var tier = this.shipTier(), sc = this.score();
+    var maxed = tier >= th.length;
+    return {
+      tier: tier, name: names[tier - 1] || ("Lv." + tier), score: sc, maxScore: this.maxScore(),
+      maxed: maxed, nextTier: maxed ? null : tier + 1,
+      nextName: maxed ? "" : (names[tier] || ""),
+      nextScore: maxed ? null : th[tier],
+      toNext: maxed ? 0 : Math.max(0, th[tier] - sc)
+    };
+  };
+
   Progress.prototype.partLevel = function (id) { return this.state.levels[id] || 1; };
 
   // 升级花费：矿石 = round(oreBase * lv^orePow)，lv 为当前等级；lv>=partsFromLevel 起还需月核零件
   Progress.prototype.upgradeCost = function (id) {
-    var cfg = this.cfg, lv = this.partLevel(id), maxLv = cfg.partMaxLevel || 6;
+    var cfg = this.cfg, lv = this.partLevel(id), maxLv = cfg.partMaxLevel || 9;
     if (!cfg.parts[id] || lv >= maxLv) return null;
     var u = cfg.upgrade || { oreBase: 20, orePow: 1.3, partsFromLevel: 4, partsStep: 1 };
     var ore = Math.round((u.oreBase || 20) * Math.pow(lv, u.orePow || 1.3));
@@ -104,7 +136,7 @@
   Progress.prototype.upgradeInfo = function (id) {
     var cfg = this.cfg;
     if (!cfg.parts[id]) return null;
-    var lv = this.partLevel(id), maxLv = cfg.partMaxLevel || 6;
+    var lv = this.partLevel(id), maxLv = cfg.partMaxLevel || 9;
     var next = this.upgradeCost(id);
     var info = {
       id: id, name: cfg.parts[id].name, desc: cfg.parts[id].desc,
@@ -177,7 +209,7 @@
     return { ok: true, zoneId: id };
   };
 
-  // 采矿收益（纯计算，不改状态）：星级倍率 × 钻探机矿石加成；首通额外矿石；三星 +1 零件；钻探每 3 级 +1 零件
+  // 采矿收益（纯计算，不改状态）：星级倍率 × 钻探机矿石加成；首通额外矿石；三星 +1 零件；钻探每 3 级 +1 零件，Lv.9 再 +1（满级共 +3）
   Progress.prototype.computeReward = function (zoneId, stars, firstClear) {
     var cfg = this.cfg, zone = cfg.zones[zoneId];
     if (!zone) return null;
@@ -189,8 +221,10 @@
     var mult = e.starMult[s - 1] || 1;
     var ore = Math.round(zone.baseOre * mult * (1 + drillPct));
     var firstClearBonus = firstClear ? Math.round(zone.baseOre * (e.firstClearOreMult || 0.5) * (1 + drillPct)) : 0;
-    var parts = (zone.baseParts || 0) + (s >= 3 ? 1 : 0) + Math.floor((drillLv - 1) / (m.drillPartsEvery || 3));
-    return { ore: ore, firstClearBonus: firstClearBonus, parts: parts, mult: mult, drillPct: drillPct, firstClear: !!firstClear };
+    var drillParts = Math.floor((drillLv - 1) / (m.drillPartsEvery || 3));
+    if (drillLv >= 9) drillParts += (m.drillPartsLevel9Bonus != null ? m.drillPartsLevel9Bonus : 1);
+    var parts = (zone.baseParts || 0) + (s >= 3 ? 1 : 0) + drillParts;
+    return { ore: ore, firstClearBonus: firstClearBonus, parts: parts, mult: mult, drillPct: drillPct, firstClear: !!firstClear, drillParts: drillParts };
   };
 
   // 结算入账：成功发矿石/零件并记录最佳星级与首通；失败扣维修费（不超过现有矿石）

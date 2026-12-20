@@ -1,4 +1,4 @@
-// 登陆月球 v2.2 解压反馈版 · 应用主控：界面渲染（船坞 / 矿区 / 结算 + 今日金句）、操控输入（键盘双通道 + 手机三键触屏）、合成音效（含成功/失败解压音效曲线）、调试台
+// 登陆月球 v2.3 五项新功能版 · 应用主控：界面渲染（船坞 9 级外观 + AI 升级助手 / 矿区 / 结算 + 今日金句 / 排行榜）、操控输入（键盘双通道 + 手机三键触屏）、合成音效（含成功/失败增强解压音效曲线）、本机排行榜、调试台
 (function () {
   "use strict";
   var cfg = window.LUNAR_CONFIG;
@@ -6,11 +6,26 @@
   try { storage = window.localStorage; } catch (e) { storage = null; }
   var progress = new window.Lunar.Progress(cfg, storage);
   var game = new window.Lunar.Game(cfg, progress);
+  var leaderboard = new window.Lunar.Leaderboard(cfg, storage);
   var canvas = document.getElementById("game");
   var renderer = new window.Lunar.Renderer(canvas, cfg);
 
   var $ = function (id) { return document.getElementById(id); };
-  var ui = { screen: null, resultShown: false, statusAcc: 1 };
+  var ui = { screen: null, resultShown: false, statusAcc: 1, lastRank: null, aiPickIdx: 0, aiCollapsed: false, aiRec: null, rankTab: "top", rankFrom: "hangar", clearArmed: false, clearTimer: null };
+  // AI 卡片收起/展开偏好（localStorage：lunar_mining_ai_pref_v1 {collapsed:bool}）
+  (function loadAiPref() {
+    try {
+      var prefKey = (cfg.aiUpgrade && cfg.aiUpgrade.prefKey) || "lunar_mining_ai_pref_v1";
+      var raw = storage ? storage.getItem(prefKey) : null;
+      if (raw) { var p = JSON.parse(raw); ui.aiCollapsed = !!(p && p.collapsed); }
+    } catch (e) { /* ignore */ }
+  })();
+  function saveAiPref() {
+    try {
+      var prefKey = (cfg.aiUpgrade && cfg.aiUpgrade.prefKey) || "lunar_mining_ai_pref_v1";
+      if (storage) storage.setItem(prefKey, JSON.stringify({ collapsed: !!ui.aiCollapsed }));
+    } catch (e) { /* ignore */ }
+  }
 
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]; });
@@ -216,21 +231,51 @@
       if (!this.enabled) return;
       this.stopResult();
       var timeout = kind === "timeout";
+      var fb = cfg.feedback || {};
+      var fx = fb.failFx || {};
+      var useFx = fx.enabled !== false && fb.enabled !== false;
       if (!timeout) {
-        // ① 强化「轰」
-        this.rNoise(1.3, 0.62, 0, 1100, 110);
-        this.rTone(110, 0.8, "sawtooth", 0.30, 0, { freqEnd: 60 });
-        this.rTone(55, 1.0, "sine", 0.34, 0.02, { freqEnd: 28 });
-        this.rTone(40, 0.5, "square", 0.12, 0.16);
-        this.rTone(28, 0.6, "sine", 0.22, 0.30);
-        // ② 泄气下滑「噗——」
-        this.rTone(520, 0.55, "triangle", 0.18, 0.35, { freqEnd: 90, vibrato: { rate: 11, depth: 14 }, lowpassFrom: 1400, lowpassTo: 300 });
-        // ③ 滑稽木鱼「咚」
-        this.rTone(196, 0.12, "sine", 0.20, 1.0, { freqEnd: 150 });
-        this.rNoise(0.05, 0.16, 1.0, 900, 900, "bandpass");
+        if (useFx) {
+          // v2.3 失败增强音效：次低音 60→35Hz + 爆炸带通噪声 900→200 + 金属碎裂 3 连 + 残骸落地 2 声 + 遗憾号角 + 原泄气/木鱼
+          this.rTone(60, 0.9, "sine", 0.55, 0, { freqEnd: 35 });
+          this.rNoise(0.5, 0.5, 0, 900, 200, "bandpass");
+          this.rNoise(0.08, 0.22, 0.02, 1800, 1200, "bandpass");
+          this.rNoise(0.08, 0.2, 0.12, 2600, 1800, "bandpass");
+          this.rNoise(0.10, 0.2, 0.22, 3400, 2400, "bandpass");
+          this.rTone(420, 0.35, "triangle", 0.16, 0.04, { freqEnd: 220 });
+          // 残骸落地 2 声
+          this.rTone(90, 0.16, "sine", 0.26, 0.35, { freqEnd: 50 });
+          this.rNoise(0.10, 0.2, 0.35, 700, 300, "bandpass");
+          this.rTone(70, 0.2, "sine", 0.22, 0.60, { freqEnd: 40 });
+          this.rNoise(0.13, 0.18, 0.60, 600, 240, "bandpass");
+          // 遗憾号角 392 → 311 → 233Hz（0.5s 后起，共 0.9s）
+          this.rTone(392, 0.30, "triangle", 0.16, 0.50, { lowpassFrom: 1400, lowpassTo: 900 });
+          this.rTone(311, 0.30, "triangle", 0.16, 0.78, { lowpassFrom: 1300, lowpassTo: 850 });
+          this.rTone(233, 0.34, "triangle", 0.17, 1.06, { lowpassFrom: 1200, lowpassTo: 760 });
+          // 保留泄气下滑 + 木鱼
+          this.rTone(520, 0.55, "triangle", 0.14, 0.35, { freqEnd: 90, vibrato: { rate: 11, depth: 14 }, lowpassFrom: 1400, lowpassTo: 300 });
+          this.rTone(196, 0.12, "sine", 0.18, 1.50, { freqEnd: 150 });
+          this.rNoise(0.05, 0.14, 1.50, 900, 900, "bandpass");
+        } else {
+          // ① 强化「轰」
+          this.rNoise(1.3, 0.62, 0, 1100, 110);
+          this.rTone(110, 0.8, "sawtooth", 0.30, 0, { freqEnd: 60 });
+          this.rTone(55, 1.0, "sine", 0.34, 0.02, { freqEnd: 28 });
+          this.rTone(40, 0.5, "square", 0.12, 0.16);
+          this.rTone(28, 0.6, "sine", 0.22, 0.30);
+          // ② 泄气下滑「噗——」
+          this.rTone(520, 0.55, "triangle", 0.18, 0.35, { freqEnd: 90, vibrato: { rate: 11, depth: 14 }, lowpassFrom: 1400, lowpassTo: 300 });
+          // ③ 滑稽木鱼「咚」
+          this.rTone(196, 0.12, "sine", 0.20, 1.0, { freqEnd: 150 });
+          this.rNoise(0.05, 0.16, 1.0, 900, 900, "bandpass");
+        }
       } else {
-        // 超时：泄气轻音 + 下班铃
+        // 超时：泄气轻音 + 2 声 800Hz 滴答 + 下班铃
         this.rTone(420, 0.45, "triangle", 0.12, 0, { freqEnd: 110, vibrato: { rate: 9, depth: 10 }, lowpassFrom: 1200, lowpassTo: 320 });
+        if (useFx) {
+          this.rTone(800, 0.04, "square", 0.06, 0.55);
+          this.rTone(800, 0.04, "square", 0.06, 0.75);
+        }
         this.rTone(1047, 0.20, "triangle", 0.14, 1.20);
         this.rTone(784, 0.35, "triangle", 0.14, 1.40);
       }
@@ -252,19 +297,22 @@
 
   // ---------- 界面切换 ----------
   function hideScreens() {
-    ["hangar", "map", "result"].forEach(function (n) { $("screen-" + n).classList.add("hidden"); });
+    ["hangar", "map", "result", "rank"].forEach(function (n) { $("screen-" + n).classList.add("hidden"); });
     ui.screen = null;
+    ui.clearArmed = false;
   }
 
   function showScreen(name) {
-    ["hangar", "map", "result"].forEach(function (n) { $("screen-" + n).classList.toggle("hidden", n !== name); });
+    ["hangar", "map", "result", "rank"].forEach(function (n) { $("screen-" + n).classList.toggle("hidden", n !== name); });
     ui.screen = name;
     if (name === "hangar") renderHangar();
     else if (name === "map") renderMap();
+    else if (name === "result") { if (game.result) renderResult(game.result); }
+    else if (name === "rank") renderRank();
   }
 
   function maxScore() {
-    return (cfg.partOrder || []).length * (cfg.partMaxLevel || 6);
+    return (cfg.partOrder || []).length * (cfg.partMaxLevel || 9);
   }
 
   // 每个部件在指定等级下的效果文案
@@ -284,7 +332,8 @@
       return "平移加速度 " + Math.round(p.strafeAccel + m.rcsAccelPerLevel * e) + " px/s² · 耗油 " + p.fuelStrafePerSec + "/s";
     }
     if (id === "drill") {
-      return "矿石 +" + Math.round(m.drillOrePerLevel * e * 100) + "% · 月核零件 +" + Math.floor(e / m.drillPartsEvery);
+      var partsBonus = Math.floor(e / m.drillPartsEvery) + (lv >= 9 ? (m.drillPartsLevel9Bonus != null ? m.drillPartsLevel9Bonus : 1) : 0);
+      return "矿石 +" + Math.round(m.drillOrePerLevel * e * 100) + "% · 月核零件 +" + partsBonus;
     }
     return "";
   }
@@ -300,7 +349,22 @@
   function renderHangar() {
     fillResBar("hangar");
     var score = progress.score();
-    $("ship-level").textContent = "登月舱 · 评分 " + score + "/" + maxScore();
+    var ti = progress.shipTierInfo();
+    $("ship-level").textContent = "登月舱 Lv." + ti.tier + " " + ti.name + " · 评分 " + score + "/" + maxScore();
+    var svgWrap = $("ship-visual");
+    if (svgWrap && window.Lunar.ShipArt) {
+      var svgHtml = window.Lunar.ShipArt.svg(ti.tier);
+      if (svgWrap.getAttribute("data-tier") !== String(ti.tier) || svgWrap.innerHTML.length < 50) {
+        svgWrap.innerHTML = svgHtml;
+        svgWrap.setAttribute("data-tier", String(ti.tier));
+      }
+    }
+    var badge = $("ship-lv-badge");
+    if (badge) badge.textContent = "Lv." + ti.tier;
+    var tierNext = $("ship-tier-next");
+    if (tierNext) {
+      tierNext.textContent = ti.maxed ? "已达最高外观 Lv.9 月神号 · 全部部件满级！" : ("下一级外观：评分 " + ti.nextScore + " 解锁 Lv." + ti.nextTier + " " + ti.nextName + "（还差 " + ti.toNext + " 评分）");
+    }
     var st = progress.shipStats();
     var drillPct = Math.round(cfg.modifiers.drillOrePerLevel * (progress.partLevel("drill") - 1) * 100);
     $("ship-stats").innerHTML =
@@ -330,6 +394,98 @@
         '</div>';
     });
     $("parts-grid").innerHTML = html;
+    renderAiCard();
+  }
+
+  // ---------- v2.3 AI 升级助手卡片（离线规则引擎，零 Token） ----------
+  function aiBtnCostText(cost) {
+    return cost.ore + " 矿石" + (cost.parts ? " + " + cost.parts + " 零件" : "");
+  }
+
+  function renderAiCard() {
+    var card = $("ai-card");
+    if (!card) return;
+    var aiCfg = cfg.aiUpgrade;
+    if (!aiCfg || aiCfg.enabled === false || !window.Lunar.AiAdvisor) { card.style.display = "none"; return; }
+    card.style.display = "";
+    card.classList.toggle("collapsed", !!ui.aiCollapsed);
+    var colBtn = $("btn-ai-collapse");
+    if (colBtn) colBtn.textContent = ui.aiCollapsed ? "展开" : "收起";
+    var body = $("ai-body");
+    if (!body) return;
+    if (ui.aiCollapsed) return;
+    var zoneId = game.zoneId || progress.state.lastZone || "calm";
+    var rec = null;
+    try {
+      rec = window.Lunar.AiAdvisor.recommend(cfg, progress, zoneId, ui.aiPickIdx);
+      var visN = Math.min(3, rec.optionCount || 0);
+      if (visN > 0 && ui.aiPickIdx >= visN) {
+        ui.aiPickIdx = 0;
+        rec = window.Lunar.AiAdvisor.recommend(cfg, progress, zoneId, 0);
+      }
+    }
+    catch (e) { card.style.display = "none"; return; }
+    if (!rec) { card.style.display = "none"; return; }
+    ui.aiRec = rec;
+    var mainEl = $("ai-main"), reasonEl = $("ai-reason"), budgetEl = $("ai-budget");
+    var applyBtn = $("btn-ai-apply"), batchBtn = $("btn-ai-batch"), swapBtn = $("btn-ai-swap"), altsEl = $("ai-alts");
+    if (rec.allMaxed) {
+      mainEl.textContent = "全部部件已满级 · 月神号完工";
+      reasonEl.textContent = rec.reason;
+      budgetEl.textContent = "评分 " + rec.score + "/" + rec.maxScore + " · 外观 Lv." + rec.tier;
+      if (applyBtn) { applyBtn.disabled = true; applyBtn.textContent = "已满级"; }
+      if (batchBtn) batchBtn.style.display = "none";
+      if (swapBtn) swapBtn.style.display = "none";
+      if (altsEl) altsEl.innerHTML = "";
+      return;
+    }
+    var pick = rec.pick;
+    mainEl.textContent = "推荐升级：" + pick.name + " Lv." + pick.level + " → Lv." + pick.nextLevel + "（" + aiBtnCostText(pick.cost) + "）";
+    reasonEl.textContent = "理由：" + rec.reason;
+    if (rec.affordable) {
+      budgetEl.textContent = "预算：你的 " + progress.state.ore + " 矿石 · " + progress.state.parts + " 零件，足够支付 " + aiBtnCostText(pick.cost);
+    } else {
+      var partsTxt = [];
+      if (rec.gap.ore > 0) partsTxt.push(rec.gap.ore + " 矿石");
+      if (rec.gap.parts > 0) partsTxt.push(rec.gap.parts + " 零件");
+      budgetEl.textContent = "预算：还缺 " + partsTxt.join(" + ") + (rec.farmZone ? " · 最快补齐：" + rec.farmZone.name + "（3★ 约 " + rec.farmZone.ore + " 矿石 + " + rec.farmZone.parts + " 零件/局）" : "");
+    }
+    if (applyBtn) {
+      applyBtn.disabled = !rec.affordable;
+      applyBtn.textContent = rec.affordable ? ("按建议升级 →") : "资源不足";
+    }
+    if (batchBtn) {
+      var bp = rec.batchPlan || { count: 0 };
+      if (rec.affordable && ui.aiPickIdx === 0 && bp.count >= 2) {
+        batchBtn.style.display = "";
+        batchBtn.disabled = false;
+        batchBtn.textContent = "一键升级 " + bp.count + " 次（" + bp.totalOre + " 矿石" + (bp.totalParts ? " + " + bp.totalParts + " 零件" : "") + "）";
+      } else {
+        batchBtn.style.display = "none";
+      }
+    }
+    if (swapBtn) swapBtn.style.display = rec.optionCount > 1 ? "" : "none";
+    if (altsEl) {
+      altsEl.innerHTML = rec.options.slice(1).map(function (o, idx) {
+        return '<button class="ai-chip" type="button" data-ai-pick="' + (idx + 1) + '" title="' + esc(o.name + " Lv." + o.level + "→" + o.nextLevel) + '">' + esc(o.name) + " →Lv." + o.nextLevel + '</button>';
+      }).join("");
+    }
+  }
+
+  function announceTierChange(beforeTier) {
+    var ti = progress.shipTierInfo();
+    if (ti.tier > beforeTier) {
+      var desc = "";
+      try { desc = (window.Lunar.ShipArt && window.Lunar.ShipArt.info(progress.score(), cfg).desc) || ""; } catch (e) { /* ignore */ }
+      toast("外观升级！Lv." + ti.tier + " " + ti.name + " 已解锁", "good");
+      log("外观升级：Lv." + ti.tier + " " + ti.name + (desc ? " —— " + desc : ""));
+      var wrap = $("ship-visual");
+      if (wrap) {
+        wrap.classList.remove("ship-tier-up");
+        void wrap.offsetWidth;
+        wrap.classList.add("ship-tier-up");
+      }
+    }
   }
 
   // ---------- 矿区选择界面 ----------
@@ -408,11 +564,32 @@
       ["垂直速度", r.vy.toFixed(0) + " px/s"],
       ["水平速度", r.vx.toFixed(0) + " px/s"],
       ["接地速度", Math.round(r.impactSpeed != null ? r.impactSpeed : Math.sqrt(r.vy * r.vy + r.vx * r.vx)) + " px/s"],
-      ["落点偏差", Math.round(r.offset) + " px"]
+      ["落点偏差", Math.round(r.offset) + " px"],
+      ["躲过陨石", (r.dodged || 0) + " 颗"]
     ];
     $("result-stats").innerHTML = cells.map(function (c) {
       return '<div class="stat-cell"><span>' + c[0] + '</span><b>' + c[1] + '</b></div>';
     }).join("");
+
+    // v2.3：得分行（成功卡显示得分与新纪录/名次；失败卡不显示得分行，只保留查看排行榜小链接）
+    var rankEl = $("result-rank");
+    if (rankEl) {
+      var lr = ui.lastRank;
+      if (window.LunarApp) window.LunarApp.lastRank = lr || null;
+      if (r.success && lr && lr.detail) {
+        var rankTxt = "本局得分 " + lr.score;
+        if (lr.isRecord) rankTxt += " · 新纪录 🏆";
+        else if (lr.rank && lr.isTop10) rankTxt += " · 总榜第 " + lr.rank + " 名";
+        else if (lr.rank) rankTxt += " · 总榜第 " + lr.rank + " 名";
+        rankEl.textContent = rankTxt;
+        rankEl.style.display = "";
+      } else {
+        rankEl.textContent = "";
+        rankEl.style.display = "none";
+      }
+    }
+    var rankLink = $("btn-result-rank");
+    if (rankLink) rankLink.style.display = "";
 
     // ---------- v2.2 结算卡「今日金句」 ----------
     var fun = r.fun || {};
@@ -435,6 +612,89 @@
     if (window.LunarApp) window.LunarApp.lastFun = fun ? JSON.parse(JSON.stringify(fun)) : null;
   }
 
+  // ---------- v2.3 排行榜界面（总榜 Top 10 / 矿区纪录 / 生涯统计） ----------
+  var ZONE_ICONS = { calm: "🌕", hills: "⛰️", storm: "🌀", rain: "☄️", south: "🧊" };
+  function fmtRankDate(s) {
+    s = String(s || "");
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s.slice(5, 10) + " " + s.slice(11, 16);
+    return s.length > 16 ? s.slice(0, 16) : (s || "-");
+  }
+  function renderRank() {
+    var tab = ui.rankTab || "top";
+    var tabs = document.querySelectorAll("#screen-rank [data-rank-tab]");
+    for (var t = 0; t < tabs.length; t++) tabs[t].classList.toggle("active", tabs[t].getAttribute("data-rank-tab") === tab);
+    var nameInput = $("rank-name-input");
+    if (nameInput && document.activeElement !== nameInput) nameInput.value = leaderboard.state.name;
+    var nameCur = $("rank-name-cur");
+    if (nameCur) nameCur.textContent = leaderboard.state.name;
+    var c = $("rank-content");
+    if (!c) return;
+    var html = "";
+    var icon = function (zid) { return ZONE_ICONS[zid] || "🌙"; };
+    if (tab === "top") {
+      var top = leaderboard.top();
+      if (!top.length) {
+        html = '<div class="rank-empty">🏆 还没有上榜成绩<br><small>去矿区成功着陆一次，就能登上月面荣誉榜！</small></div>';
+      } else {
+        html = top.map(function (r, i) {
+          var stars = ""; for (var k = 0; k < r.stars; k++) stars += "★";
+          return '<div class="rank-row' + (i < 3 ? " top3" : "") + '">' +
+            '<span class="rank-medal ' + (i < 3 ? "m" + (i + 1) : "mn") + '">' + (i + 1) + '</span>' +
+            '<span class="rank-main"><b>' + r.score + '</b> 分<small>' + icon(r.zoneId) + ' ' + esc(r.zoneName) + ' · ' + stars + ' · Lv.' + r.shipTier + ' · ' + Number(r.elapsed).toFixed(1) + 's' + (r.dodged ? ' · 躲陨石 ' + r.dodged + ' 颗' : '') + '</small></span>' +
+            '<span class="rank-date">' + esc(fmtRankDate(r.date)) + '</span>' +
+            '</div>';
+        }).join("");
+      }
+    } else if (tab === "zones") {
+      var zr = leaderboard.zoneRecords();
+      html = zr.map(function (z) {
+        var b = z.best;
+        if (!b) {
+          return '<div class="rank-zone-card"><div class="rank-zone-name">' + icon(z.zoneId) + ' ' + esc(z.zoneName) + '</div><div class="rank-empty small">暂无纪录</div></div>';
+        }
+        var stars = ""; for (var k = 0; k < b.stars; k++) stars += "★";
+        return '<div class="rank-zone-card"><div class="rank-zone-name">' + icon(z.zoneId) + ' ' + esc(z.zoneName) + ' <b>' + b.score + '</b> 分</div>' +
+          '<div class="rank-zone-sub">' + stars + ' · Lv.' + b.shipTier + ' · ' + Number(b.elapsed).toFixed(1) + 's · 偏差 ' + b.offset + 'px · 余油 ' + b.fuelLeft + ' · 躲陨石 ' + b.dodged + ' 颗</div>' +
+          '<div class="rank-zone-date">' + esc(fmtRankDate(b.date)) + '</div></div>';
+      }).join("");
+      if (!html) html = '<div class="rank-empty">暂无矿区纪录</div>';
+    } else {
+      var car = leaderboard.career();
+      var best = leaderboard.top(1)[0];
+      var cells = [
+        ["历史最高分", best ? best.score + " 分" : "—"],
+        ["着陆次数", car.runs + " 次"],
+        ["成功 / 失败", car.successes + " / " + car.failures],
+        ["成功率", Math.round(car.successRate * 100) + "%"],
+        ["当前连胜", car.streak + " 次"],
+        ["最高连胜", car.bestStreak + " 次"],
+        ["累计矿石", car.oreEarned + " 矿"],
+        ["上榜纪录", leaderboard.state.records.length + " / " + leaderboard.keepRecords]
+      ];
+      html = '<div class="rank-grid">' + cells.map(function (x) {
+        return '<div class="rank-cell"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>';
+      }).join("") + '</div>';
+    }
+    c.innerHTML = html;
+  }
+
+  function openRank(from) {
+    ui.rankFrom = from || ui.screen || "hangar";
+    ui.rankTab = "top";
+    ui.clearArmed = false;
+    var cb = $("btn-rank-clear");
+    if (cb) cb.textContent = "清空排行榜";
+    sound.ensure(); sound.blip();
+    showScreen("rank");
+  }
+  function closeRank() {
+    ui.clearArmed = false;
+    sound.blip();
+    if (ui.rankFrom === "result" && game.phase === "RESULT" && ui.resultShown) showScreen("result");
+    else if (ui.rankFrom === "map" && game.phase === "MAP") showScreen("map");
+    else showScreen("hangar");
+  }
+
   // ---------- 事件桥 ----------
   game.onEvent = function (ev) {
     renderer.pushEvent(ev);
@@ -442,17 +702,28 @@
     if (ev.type === "round_start") {
       hideScreens();
       ui.resultShown = false;
+      ui.lastRank = null;
       sound.stopResult();
       sound.tick();
       log("开始着陆：" + d.zoneName + "（种子 " + d.seed + "）" + (d.restart ? " · 重开（不计成绩）" : "") + " · ← → 平移 / ↑ 空格 推");
     } else if (ev.type === "flying") {
       log("进入飞行阶段 · 剩余 " + cfg.physics.timeLimit + " 秒");
+    } else if (ev.type === "meteor_spawn" || ev.type === "meteor_land" || ev.type === "meteor_dodge" || ev.type === "meteor_hit") {
+      if (ev.type === "meteor_dodge") log("躲过陨石！（本局累计 " + d.dodged + " 颗）");
+      else if (ev.type === "meteor_hit") log("被陨石击中！");
     } else if (ev.type === "land") {
       // v2.2：成功用整条「结算音」替代旧 land 提示音
       if (!(cfg.feedback && cfg.feedback.enabled === false)) sound.resultSuccess(d.stars, !!(d.rewards && d.rewards.firstClear), !!(d.fun && d.fun.combo));
       else sound.land();
       var rw = d.rewards || {};
       log("着陆成功 " + d.stars + "★：" + d.zoneName + " · 矿石 +" + rw.totalOre + (rw.parts ? " · 月核零件 +" + rw.parts : "") + (rw.firstClear ? "（首通 +" + rw.firstClearBonus + "）" : "") + (d.fun ? " · 金句「" + d.fun.line + "」" : ""));
+      // v2.3：本机排行榜（成功才入榜）
+      try {
+        ui.lastRank = leaderboard.addRun(d);
+        if (ui.lastRank && ui.lastRank.detail) {
+          log("排行榜：本局得分 " + ui.lastRank.score + (ui.lastRank.isRecord ? " · 新纪录！" : " · 总榜第 " + ui.lastRank.rank + " 名"));
+        }
+      } catch (e) { ui.lastRank = null; }
     } else if (ev.type === "crash") {
       // v2.2：失败 / 超时用整条「结算音」
       var isTo = !!d.timeout || (d.reasons && d.reasons.some && d.reasons.some(function (r) { return String(r).indexOf("任务超时") >= 0; }));
@@ -460,6 +731,8 @@
       else sound.crash();
       var rw2 = d.rewards || {};
       log("着陆失败：" + d.reasonText + " · 维修费 -" + (rw2.repairPaid || 0) + " 矿石" + (d.fun ? " · 金句「" + d.fun.line + "」" : ""));
+      // v2.3：失败不计分、不入榜（仅记生涯）
+      try { ui.lastRank = leaderboard.addRun(d); } catch (e) { ui.lastRank = null; }
     } else if (ev.type === "screen") {
       sound.stopResult();
       if (d.screen === "hangar") showScreen("hangar");
@@ -502,11 +775,14 @@
     var info = progress.upgradeInfo(id);
     if (!info) return;
     sound.ensure();
+    var beforeTier = progress.shipTier();
     var r = progress.upgrade(id);
     if (r.ok) {
       sound.upgrade();
       toast(info.name + " 升到 Lv." + r.level + "！", "good");
       log("升级 " + info.name + " → Lv." + r.level + "（-" + r.cost.ore + " 矿石" + (r.cost.parts ? "、" + r.cost.parts + " 月核零件" : "") + "）");
+      announceTierChange(beforeTier);
+      ui.aiPickIdx = 0;
       renderHangar();
     } else if (r.code === "not_enough_ore") {
       var lack = info.next.ore - progress.state.ore;
@@ -520,6 +796,117 @@
       toast(info.name + " 已满级", "good");
     }
     updateConsoleStatus();
+  });
+
+  // ---------- v2.3 AI 升级助手按钮 ----------
+  function aiZoneId() { return game.zoneId || progress.state.lastZone || "calm"; }
+  function aiApplyOne() {
+    var ai = window.Lunar.AiAdvisor;
+    if (!ai) return { ok: false, code: "no_advisor" };
+    if (game.isRunning && game.isRunning()) return { ok: false, code: "running" };
+    sound.ensure();
+    var beforeTier = progress.shipTier();
+    var res = ai.applyOne(cfg, progress, aiZoneId(), ui.aiPickIdx);
+    if (res && res.ok) {
+      sound.upgrade();
+      toast("AI 助手：" + res.name + " 升到 Lv." + res.to + "！", "good");
+      log("AI 升级 " + res.name + " Lv." + res.from + " → Lv." + res.to + "（-" + res.cost.ore + " 矿石" + (res.cost.parts ? "、" + res.cost.parts + " 月核零件" : "") + "）");
+      announceTierChange(beforeTier);
+      ui.aiPickIdx = 0;
+      renderHangar();
+    } else if (res && res.code === "max_level") {
+      toast("全部部件已满级", "good");
+      renderHangar();
+    } else if (res) {
+      toast("资源不足，AI 已帮你算好缺口", "bad");
+    }
+    updateConsoleStatus();
+    return res;
+  }
+  function aiApplyBatch() {
+    var ai = window.Lunar.AiAdvisor;
+    if (!ai) return { ok: false, code: "no_advisor" };
+    if (game.isRunning && game.isRunning()) return { ok: false, code: "running" };
+    sound.ensure();
+    var beforeTier = progress.shipTier();
+    var res = ai.applyBatch(cfg, progress, aiZoneId(), (cfg.aiUpgrade && cfg.aiUpgrade.maxBatch) || 5);
+    if (res && res.ok) {
+      sound.upgrade();
+      var names = res.steps.map(function (s) { return s.name + "→Lv." + s.to; }).join("、");
+      toast("AI 连升 " + res.count + " 次：" + names, "good");
+      log("AI 一键升级 " + res.count + " 次（-" + res.totalOre + " 矿石" + (res.totalParts ? "、" + res.totalParts + " 月核零件" : "") + "）：" + names);
+      announceTierChange(beforeTier);
+      ui.aiPickIdx = 0;
+      renderHangar();
+    }
+    updateConsoleStatus();
+    return res;
+  }
+  if ($("btn-ai-apply")) $("btn-ai-apply").addEventListener("click", function () { aiApplyOne(); });
+  if ($("btn-ai-batch")) $("btn-ai-batch").addEventListener("click", function () { aiApplyBatch(); });
+  if ($("btn-ai-swap")) $("btn-ai-swap").addEventListener("click", function () {
+    var rec = ui.aiRec;
+    var visN = rec ? Math.min(3, rec.optionCount || 0) : 0;
+    if (visN > 1) { ui.aiPickIdx = (ui.aiPickIdx + 1) % visN; sound.blip(); renderAiCard(); }
+  });
+  if ($("btn-ai-collapse")) $("btn-ai-collapse").addEventListener("click", function () {
+    ui.aiCollapsed = !ui.aiCollapsed; saveAiPref(); sound.blip(); renderAiCard();
+  });
+  if ($("ai-alts")) $("ai-alts").addEventListener("click", function (e) {
+    var chip = e.target && e.target.closest ? e.target.closest("[data-ai-pick]") : null;
+    if (!chip) return;
+    ui.aiPickIdx = parseInt(chip.getAttribute("data-ai-pick"), 10) || 0;
+    sound.blip(); renderAiCard();
+  });
+
+  // ---------- v2.3 排行榜按钮 ----------
+  if ($("btn-rank")) $("btn-rank").addEventListener("click", function () { openRank("hangar"); });
+  if ($("btn-result-rank")) $("btn-result-rank").addEventListener("click", function () { openRank("result"); });
+  if ($("btn-rank-back")) $("btn-rank-back").addEventListener("click", function () { closeRank(); });
+  var rankTabsEl = document.querySelectorAll("#screen-rank [data-rank-tab]");
+  for (var rt = 0; rt < rankTabsEl.length; rt++) {
+    rankTabsEl[rt].addEventListener("click", function () {
+      ui.rankTab = this.getAttribute("data-rank-tab") || "top";
+      ui.clearArmed = false;
+      var cb0 = $("btn-rank-clear"); if (cb0) cb0.textContent = "清空排行榜";
+      sound.blip();
+      renderRank();
+    });
+  }
+  if ($("btn-rank-rename")) $("btn-rank-rename").addEventListener("click", function () {
+    var box = $("rank-name-edit");
+    if (box) { box.classList.toggle("hidden"); if (!box.classList.contains("hidden")) { var inp = $("rank-name-input"); if (inp) { inp.value = leaderboard.state.name; try { inp.focus(); inp.select(); } catch (e) {} } } }
+  });
+  if ($("btn-rank-name-save")) $("btn-rank-name-save").addEventListener("click", function () {
+    var inp = $("rank-name-input");
+    var nm = leaderboard.rename(inp ? inp.value : "");
+    if (inp) inp.value = nm;
+    var box = $("rank-name-edit"); if (box) box.classList.add("hidden");
+    toast("机长代号已改为「" + nm + "」", "good");
+    log("排行榜改名：" + nm);
+    renderRank();
+  });
+  if ($("rank-name-input")) $("rank-name-input").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); if ($("btn-rank-name-save")) $("btn-rank-name-save").click(); }
+  });
+  if ($("btn-rank-clear")) $("btn-rank-clear").addEventListener("click", function () {
+    var cb = $("btn-rank-clear");
+    if (!ui.clearArmed) {
+      ui.clearArmed = true;
+      cb.textContent = "再点一次确认清空（不可恢复）";
+      cb.classList.add("armed");
+      if (ui.clearTimer) clearTimeout(ui.clearTimer);
+      ui.clearTimer = setTimeout(function () { ui.clearArmed = false; cb.textContent = "清空排行榜"; cb.classList.remove("armed"); }, 3500);
+    } else {
+      ui.clearArmed = false;
+      if (ui.clearTimer) clearTimeout(ui.clearTimer);
+      leaderboard.clear();
+      cb.textContent = "清空排行榜";
+      cb.classList.remove("armed");
+      toast("排行榜已清空（昵称保留）", "bad");
+      log("排行榜已清空：记录与生涯统计归零，昵称保留");
+      renderRank();
+    }
   });
 
   $("zone-list").addEventListener("click", function (e) {
@@ -540,6 +927,7 @@
   function resetSave() {
     if (game.isRunning()) return;
     progress.reset();
+    ui.aiPickIdx = 0; ui.aiRec = null; ui.lastRank = null;
     game.zoneId = cfg.startZone;
     game.goHangar();
     showScreen("hangar");
@@ -629,6 +1017,11 @@
 
   window.addEventListener("keydown", function (e) {
     var key = e.key;
+    if (ui.screen === "rank") {
+      // 排行榜屏：Enter 不触发开局，Esc / Backspace 返回
+      if (key === "Escape" || key === "Backspace") { if (document.activeElement && document.activeElement.id === "rank-name-input") return; closeRank(); e.preventDefault(); }
+      return;
+    }
     if (key === "Enter") {
       if (e.repeat) return;
       e.preventDefault();
@@ -735,10 +1128,13 @@
     var ph = { HANGAR: "船坞", MAP: "矿区选择", COUNTDOWN: "倒计时", FLYING: "着陆中", RESULT: "结算" }[game.phase] || game.phase;
     var z = game.zone() || {};
     var s = progress.state;
-    var txt = "阶段：" + ph + " · 矿区：" + (z.name || "-") + "\n矿石 " + s.ore + " · 月核零件 " + s.parts + " · 飞船评分 " + progress.score() + "/" + maxScore() + " · 着陆次数 " + s.runs;
+    var txt = "阶段：" + ph + " · 矿区：" + (z.name || "-") + "\n矿石 " + s.ore + " · 月核零件 " + s.parts + " · 飞船评分 " + progress.score() + "/" + maxScore() + "（Lv." + progress.shipTier() + "）· 着陆次数 " + s.runs;
+    var bestTop = leaderboard.top(1)[0];
+    txt += "\n本机最高分：" + (bestTop ? bestTop.score + " 分（" + bestTop.zoneName + "）" : "—") + " · 上榜 " + leaderboard.state.records.length + " 条";
     if (game.phase === "FLYING" && game.terrain) {
       var tele = game.telemetry();
       txt += "\n燃料 " + Math.round(tele.fuel) + "/" + Math.round(tele.fuelMax) + " · 高度 " + Math.round(tele.height) + "px · 垂速 " + Math.round(tele.vy) + " · 横速 " + Math.round(tele.vx) + " · 偏差 " + Math.round(tele.offset) + "px";
+      if (game.meteorField) txt += "\n陨石：躲过 " + game.meteorField.dodged + " 颗 · 擦肩 " + game.meteorField.nearMiss + " 次";
     }
     if (game.phase === "RESULT" && game.result) {
       txt += "\n本局：" + (game.result.success ? "成功 " + game.result.stars + " 星" : "失败（" + game.result.reasonText + "）");
@@ -788,10 +1184,13 @@
 
   // ---------- 对外接口（测试 / 调试） ----------
   window.LunarApp = {
-    cfg: cfg, game: game, progress: progress, renderer: renderer, sound: sound,
+    cfg: cfg, game: game, progress: progress, renderer: renderer, sound: sound, leaderboard: leaderboard,
+    aiAdvisor: window.Lunar.AiAdvisor,
     startRound: startRound, restartLanding: restartLanding, showScreen: showScreen, renderHangar: renderHangar, renderMap: renderMap,
-    renderResult: renderResult, fitStage: fitStage, toast: toast, resetSave: resetSave,
-    toggleConsole: setConsoleVisible, touchBtns: touchBtns, keys: keys, lastFun: null
+    renderResult: renderResult, renderRank: renderRank, openRank: openRank, closeRank: closeRank, renderAiCard: renderAiCard,
+    aiApplyOne: aiApplyOne, aiApplyBatch: aiApplyBatch,
+    fitStage: fitStage, toast: toast, resetSave: resetSave,
+    toggleConsole: setConsoleVisible, touchBtns: touchBtns, keys: keys, ui: ui, lastFun: null, lastRank: null
   };
 
   // ---------- 启动 ----------
@@ -804,7 +1203,7 @@
   window.addEventListener("orientationchange", function () { setTimeout(syncConsole, 150); });
   showScreen("hangar");
   updateConsoleStatus();
-  log("登陆月球 v2.2 解压反馈版已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 成功/失败有全屏金句闪字 + 合成音效");
+  log("登陆月球 v2.3 五项新功能版已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 空中陨石会躲、飞船 9 级外观、离线 AI 升级助手、本机排行榜、2 秒金句贴纸 + 失败增强特效");
   syncTouchBar();
   // PWA：在 https 或 localhost 下注册 Service Worker（Electron 的 file:// 与局域网 http 不注册，不影响运行）
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {

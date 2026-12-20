@@ -41,52 +41,48 @@
             <div class="hangar-body">
               <div class="ship-card">
                 <div class="ship-visual">
-                  <svg viewBox="0 0 220 300" width="300" height="410" aria-hidden="true">
-                    <defs>
-                      <linearGradient id="rkBody" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0" stop-color="#fff6d6"/><stop offset="0.45" stop-color="#ffd45c"/>
-                        <stop offset="0.8" stop-color="#f0a92c"/><stop offset="1" stop-color="#c98215"/>
-                      </linearGradient>
-                      <linearGradient id="rkFlame" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0" stop-color="#ffffff"/><stop offset="0.3" stop-color="#ffd45c"/>
-                        <stop offset="0.7" stop-color="#ff7a1a"/><stop offset="1" stop-color="#ff7a1a" stop-opacity="0"/>
-                      </linearGradient>
-                      <radialGradient id="rkGlow" cx="0.5" cy="0.5" r="0.5">
-                        <stop offset="0" stop-color="#ffd45c" stop-opacity="0.45"/><stop offset="1" stop-color="#ffd45c" stop-opacity="0"/>
-                      </radialGradient>
-                    </defs>
-                    <circle cx="110" cy="130" r="108" fill="url(#rkGlow)" opacity="0.55"/>
-                    <path d="M84 232 Q110 302 136 232 Z" fill="url(#rkFlame)"/>
-                    <path d="M98 232 Q110 272 122 232 Z" fill="#ffffff" opacity="0.85"/>
-                    <line x1="68" y1="196" x2="30" y2="270" stroke="#c3c9d6" stroke-width="7" stroke-linecap="round"/>
-                    <ellipse cx="30" cy="272" rx="18" ry="7" fill="#e8eeff"/>
-                    <line x1="152" y1="196" x2="190" y2="270" stroke="#c3c9d6" stroke-width="7" stroke-linecap="round"/>
-                    <ellipse cx="190" cy="272" rx="18" ry="7" fill="#e8eeff"/>
-                    <line x1="110" y1="196" x2="110" y2="244" stroke="#9aa4b8" stroke-width="6" stroke-linecap="round"/>
-                    <path d="M72 118 L28 204 L72 194 Z" fill="#ff9a3c" stroke="#ffd15c" stroke-width="3"/>
-                    <path d="M148 118 L192 204 L148 194 Z" fill="#ff9a3c" stroke="#ffd15c" stroke-width="3"/>
-                    <path d="M92 198 L128 198 L122 236 L98 236 Z" fill="#5a6275" stroke="#8d95a8" stroke-width="3"/>
-                    <path d="M110 22 C152 62 162 124 152 202 L68 202 C58 124 68 62 110 22 Z" fill="url(#rkBody)" stroke="#fff6d6" stroke-width="4"/>
-                    <rect x="74" y="158" width="72" height="9" rx="4" fill="#b87814"/>
-                    <circle cx="110" cy="106" r="28" fill="#0b1a36" stroke="#7fd3ff" stroke-width="7"/>
-                    <circle cx="110" cy="106" r="19" fill="#173a6e"/>
-                    <path d="M94 96 Q104 84 120 92" stroke="#bfe9ff" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.85"/>
-                    <line x1="110" y1="24" x2="110" y2="4" stroke="#c3c9d6" stroke-width="4" stroke-linecap="round"/>
-                    <circle cx="110" cy="4" r="6" fill="#ff5f6e"/>
-                  </svg>
+                  <span class="ship-lv-badge" id="ship-lv-badge">Lv.1</span>
+                  <div id="ship-visual" class="ship-svg-wrap" data-tier="1"></div>
                 </div>
                 <div class="ship-info">
-                  <div class="ship-level" id="ship-level">登月舱 Lv.1</div>
-                  <div class="ship-tagline">收集矿石 · 强化飞船 · 征服更危险的月面矿区</div>
+                  <div class="ship-level" id="ship-level">登月舱 Lv.1 雏鹰号 · 评分 6/54</div>
+                  <div class="ship-tier-next" id="ship-tier-next"></div>
+                  <div class="ship-tagline">收集矿石 · 强化飞船 · 9 级外观 · 征服更危险的月面矿区</div>
                   <div class="ship-stats" id="ship-stats"></div>
                 </div>
               </div>
 
-              <div class="section-title">飞船部件<span class="muted">消耗矿石升级，4 级起还需要月核零件</span></div>
+              <!-- ============ v2.3 离线 AI 升级助手（零 Token / 零联网） ============ -->
+              <div id="ai-card" class="ai-card">
+                <div class="ai-head">
+                  <div class="ai-title-wrap">
+                    <span class="ai-badge">AI</span>
+                    <div>
+                      <div class="ai-title">AI 升级助手</div>
+                      <div class="ai-sub">离线规则引擎 · 免 Token · 按当前矿区与预算算性价比</div>
+                    </div>
+                  </div>
+                  <button id="btn-ai-collapse" class="ai-toggle" type="button">收起</button>
+                </div>
+                <div class="ai-body" id="ai-body">
+                  <div class="ai-main" id="ai-main"></div>
+                  <div class="ai-reason" id="ai-reason"></div>
+                  <div class="ai-budget" id="ai-budget"></div>
+                  <div class="ai-actions">
+                    <button id="btn-ai-apply" class="btn small primary" type="button">按建议升级 →</button>
+                    <button id="btn-ai-batch" class="btn small" type="button" style="display:none">一键升级</button>
+                    <button id="btn-ai-swap" class="btn small ghost" type="button">换一个</button>
+                  </div>
+                  <div class="ai-alts" id="ai-alts"></div>
+                </div>
+              </div>
+
+              <div class="section-title">飞船部件<span class="muted">6 个部件 · 最高 Lv.9 · 4 级起还需要月核零件</span></div>
               <div id="parts-grid" class="parts-grid"></div>
 
               <div class="hangar-actions">
                 <button id="btn-go-map" class="btn big primary">选择矿区 · 出发采矿 →</button>
+                <button id="btn-rank" class="btn ghost">🏆 排行榜</button>
                 <button id="btn-reset" class="btn ghost">重置存档</button>
               </div>
             </div>
@@ -125,10 +121,45 @@
               <div class="result-joke-sub" id="result-joke-sub"></div>
               <div class="reward-box" id="result-rewards"></div>
               <div class="stats-grid" id="result-stats"></div>
+              <div class="result-rank-row">
+                <div class="result-rank" id="result-rank"></div>
+                <button id="btn-result-rank" class="rank-link" type="button">查看排行榜 →</button>
+              </div>
               <div class="result-actions">
                 <button id="btn-again" class="btn big primary">再来一次</button>
                 <button id="btn-result-hangar" class="btn big">返回船坞升级</button>
               </div>
+            </div>
+          </section>
+
+          <!-- ============ v2.3 本机排行榜（离线） ============ -->
+          <section id="screen-rank" class="screen hidden">
+            <header class="topbar">
+              <div class="t-brand">
+                <div class="t-title">🏆 月面荣誉榜</div>
+                <div class="t-sub">本机离线排行榜 · 只保存在这台设备</div>
+              </div>
+              <div class="rank-name-box">
+                <div class="rank-name-show">机长代号：<b id="rank-name-cur">月面机长</b></div>
+                <button id="btn-rank-rename" class="btn small" type="button">改名</button>
+              </div>
+            </header>
+            <div class="rank-body">
+              <div class="rank-name-edit hidden" id="rank-name-edit">
+                <input id="rank-name-input" type="text" maxlength="8" placeholder="输入机长代号（最多 8 字）" autocomplete="off" />
+                <button id="btn-rank-name-save" class="btn small primary" type="button">保存</button>
+              </div>
+              <div class="rank-tabs">
+                <button class="rank-tab active" type="button" data-rank-tab="top">总榜 Top 10</button>
+                <button class="rank-tab" type="button" data-rank-tab="zones">矿区纪录</button>
+                <button class="rank-tab" type="button" data-rank-tab="career">生涯统计</button>
+              </div>
+              <div class="rank-content" id="rank-content"></div>
+              <div class="rank-actions">
+                <button id="btn-rank-back" class="btn big primary" type="button">← 返回</button>
+                <button id="btn-rank-clear" class="btn ghost" type="button">清空排行榜</button>
+              </div>
+              <div class="rank-hint">得分 = 矿区基础分×星级 + 落点精度 + 剩余燃料×3 + 躲过陨石×20 + 速度奖励；失败 / 超时不计分、不入榜（只记生涯）。</div>
             </div>
           </section>
 
@@ -152,8 +183,8 @@
     <aside id="console">
       <header class="console-brand">
         <div>
-          <div class="cb-title">登陆月球 v2.2</div>
-          <div class="cb-sub">解压反馈版 · 调试台（不是玩法必需）</div>
+          <div class="cb-title">登陆月球 v2.3</div>
+          <div class="cb-sub">五项新功能版 · 调试台（不是玩法必需）</div>
         </div>
         <button id="btn-hide-console" class="console-toggle" title="收起调试台">收起 ›</button>
       </header>
@@ -190,8 +221,11 @@
           · 手机：倒计时 / 着陆阶段底部出现三键——左下「左移 / 右移」、右下「推」，两只手可同时按住。<br/>
           · 松开后横向漂移会被稳定器自动刹停（可升级）；燃料耗尽后无法操作。飞船始终垂直，不再有倾角操控。<br/>
           · 落进绿色着陆区且垂速、横速达标即采矿成功；三星拿满收益，撞坑 / 撞山 / 撞矿石堆 / 偏离着陆区都算失败并扣维修费。<br/>
-          · 解压反馈：成功 / 失败会弹出全屏金句贴纸（成功「夸爽 + 搞笑」，失败「自嘲搞笑 + 温柔安慰」交替）+ 合成音效 + 震屏 + 0.2 秒慢动作；结算卡顶部显示同一句「今日金句」（首通 / 超时 / 连续 3 次成功有彩蛋句）。系统开启「减少动态效果」时自动关闭震屏 / 闪屏 / 慢动作。<br/>
-          · 在船坞用矿石升级 6 个部件，提升飞船评分可解锁更高级矿区。
+          · 解压反馈：成功 / 失败会弹出 2 秒全屏金句贴纸（成功「夸爽 + 搞笑」，失败「自嘲搞笑 + 温柔安慰」交替）+ 合成音效 + 震屏 + 慢动作；失败增强：火球 / 裂痕 / 残骸飞散 / 余震 / 红暗角（被陨石砸中另有专属文案）；结算卡顶部显示同一句「今日金句」。系统开启「减少动态效果」时自动关闭震屏 / 闪屏 / 慢动作。<br/>
+          · v2.3 陨石：二级矿区（山脊）起空中有陨石下落，头顶出现「陨石」预警后砸向当前位置，撞上即坠毁（一击）；操控平移 + 推可躲开，成功躲过每颗 +20 分。<br/>
+          · v2.3 飞船 9 级：6 个部件最高 Lv.9（评分 6~54），评分 12 / 21 / 33 / 45 解锁新外观，按顺序解锁 9 档外观（雏鹰号 → 月神号），飞行中也同步变化；钻探机满级 Lv.9 每局额外 +1 月核零件。<br/>
+          · v2.3 AI 升级助手：船坞内置离线规则引擎（零 Token、零联网），给出推荐升级、理由、预算/缺口、最快补齐矿区，支持「换一个」「一键连升最多 5 次」；只走正常升级通路，不会偷偷扣资源。<br/>
+          · v2.3 排行榜：船坞或结算卡点「🏆 排行榜」查看本机总榜 Top 10 / 矿区纪录 / 生涯统计，可改机长代号（最多 8 字）、可二次确认清空；成功才计分入榜，失败 / 超时 / R 重开不计分。
         </div>
       </section>
 
@@ -206,6 +240,10 @@
   <script src="src/terrain.js"></script>
   <script src="src/physics.js"></script>
   <script src="src/progress.js"></script>
+  <script src="src/meteor.js"></script>
+  <script src="src/shipArt.js"></script>
+  <script src="src/aiAdvisor.js"></script>
+  <script src="src/leaderboard.js"></script>
   <script src="src/game.js"></script>
   <script src="src/renderer.js"></script>
   <script src="src/main.js"></script>
