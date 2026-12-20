@@ -11,7 +11,7 @@
   var renderer = new window.Lunar.Renderer(canvas, cfg);
 
   var $ = function (id) { return document.getElementById(id); };
-  var ui = { screen: null, resultShown: false, statusAcc: 1, lastRank: null, aiPickIdx: 0, aiCollapsed: false, aiRec: null, rankTab: "top", rankFrom: "hangar", clearArmed: false, clearTimer: null };
+  var ui = { screen: null, resultShown: false, statusAcc: 1, lastRank: null, aiPickIdx: 0, aiCollapsed: false, partsOpen: false, aiRec: null, rankTab: "top", rankFrom: "hangar", clearArmed: false, clearTimer: null };
   // AI 卡片收起/展开偏好（localStorage：lunar_mining_ai_pref_v1 {collapsed:bool}）
   (function loadAiPref() {
     try {
@@ -25,6 +25,17 @@
       var prefKey = (cfg.aiUpgrade && cfg.aiUpgrade.prefKey) || "lunar_mining_ai_pref_v1";
       if (storage) storage.setItem(prefKey, JSON.stringify({ collapsed: !!ui.aiCollapsed }));
     } catch (e) { /* ignore */ }
+  }
+  // 手动升级部件折叠偏好（localStorage：lunar_mining_parts_pref_v1 {open:bool}；默认收起）
+  var PARTS_PREF_KEY = "lunar_mining_parts_pref_v1";
+  (function loadPartsPref() {
+    try {
+      var raw = storage ? storage.getItem(PARTS_PREF_KEY) : null;
+      if (raw) { var p = JSON.parse(raw); ui.partsOpen = !!(p && p.open); }
+    } catch (e) { /* ignore */ }
+  })();
+  function savePartsPref() {
+    try { if (storage) storage.setItem(PARTS_PREF_KEY, JSON.stringify({ open: !!ui.partsOpen })); } catch (e) { /* ignore */ }
   }
 
   function esc(s) {
@@ -394,7 +405,17 @@
         '</div>';
     });
     $("parts-grid").innerHTML = html;
+    syncPartsPanel();
     renderAiCard();
+  }
+
+  // ---------- v2.3.1 手动升级部件折叠区（默认收起成一个按钮，点开弹出 6 张部件卡） ----------
+  function syncPartsPanel() {
+    var panel = $("parts-panel"), btn = $("btn-parts-toggle"), txt = $("parts-toggle-text"), sub = $("parts-toggle-sub");
+    if (panel) panel.classList.toggle("collapsed", !ui.partsOpen);
+    if (btn) btn.setAttribute("aria-expanded", ui.partsOpen ? "true" : "false");
+    if (txt) txt.textContent = ui.partsOpen ? "收起手动升级部件" : ("展开手动升级部件（" + (cfg.partOrder ? cfg.partOrder.length : 6) + " 个）");
+    if (sub) sub.textContent = ui.partsOpen ? "点此收起 · 回到 AI 一键升级" : "AI 已按性价比给出建议 · 想自己微调再点开";
   }
 
   // ---------- v2.3 AI 升级助手卡片（离线规则引擎，零 Token） ----------
@@ -852,6 +873,12 @@
   if ($("btn-ai-collapse")) $("btn-ai-collapse").addEventListener("click", function () {
     ui.aiCollapsed = !ui.aiCollapsed; saveAiPref(); sound.blip(); renderAiCard();
   });
+  if ($("btn-parts-toggle")) $("btn-parts-toggle").addEventListener("click", function () {
+    ui.partsOpen = !ui.partsOpen;
+    savePartsPref();
+    sound.ensure(); sound.blip();
+    syncPartsPanel();
+  });
   if ($("ai-alts")) $("ai-alts").addEventListener("click", function (e) {
     var chip = e.target && e.target.closest ? e.target.closest("[data-ai-pick]") : null;
     if (!chip) return;
@@ -1203,7 +1230,7 @@
   window.addEventListener("orientationchange", function () { setTimeout(syncConsole, 150); });
   showScreen("hangar");
   updateConsoleStatus();
-  log("登陆月球 v2.3 五项新功能版已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 空中陨石会躲、飞船 9 级外观、离线 AI 升级助手、本机排行榜、2 秒金句贴纸 + 失败增强特效");
+  log("登陆月球 v2.3.1 已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 空中陨石会躲、飞船 9 级外观、离线 AI 升级助手、手动部件默认收起、本机排行榜、2 秒金句贴纸 + 失败增强特效");
   syncTouchBar();
   // PWA：在 https 或 localhost 下注册 Service Worker（Electron 的 file:// 与局域网 http 不注册，不影响运行）
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {

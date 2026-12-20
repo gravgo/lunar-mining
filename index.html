@@ -77,8 +77,23 @@
                 </div>
               </div>
 
-              <div class="section-title">飞船部件<span class="muted">6 个部件 · 最高 Lv.9 · 4 级起还需要月核零件</span></div>
-              <div id="parts-grid" class="parts-grid"></div>
+              <!-- ============ v2.3.1 手动升级部件：默认收起，点按钮展开 ============ -->
+              <div id="parts-panel" class="parts-panel collapsed">
+                <div class="parts-head">
+                  <div class="section-title">飞船部件<span class="muted">6 个部件 · 最高 Lv.9 · 4 级起需月核零件</span></div>
+                  <button id="btn-parts-toggle" class="parts-toggle" type="button" aria-expanded="false" aria-controls="parts-content">
+                    <span class="parts-toggle-ico" aria-hidden="true">⚙</span>
+                    <span class="parts-toggle-main">
+                      <b id="parts-toggle-text">展开手动升级部件（6 个）</b>
+                      <small id="parts-toggle-sub">AI 已按性价比给出建议 · 想自己微调再点开</small>
+                    </span>
+                    <span class="parts-toggle-arrow" aria-hidden="true">▾</span>
+                  </button>
+                </div>
+                <div id="parts-content" class="parts-content">
+                  <div id="parts-grid" class="parts-grid"></div>
+                </div>
+              </div>
 
               <div class="hangar-actions">
                 <button id="btn-go-map" class="btn big primary">选择矿区 · 出发采矿 →</button>
@@ -183,7 +198,7 @@
     <aside id="console">
       <header class="console-brand">
         <div>
-          <div class="cb-title">登陆月球 v2.3</div>
+          <div class="cb-title">登陆月球 v2.3.1</div>
           <div class="cb-sub">五项新功能版 · 调试台（不是玩法必需）</div>
         </div>
         <button id="btn-hide-console" class="console-toggle" title="收起调试台">收起 ›</button>
@@ -225,7 +240,8 @@
           · v2.3 陨石：二级矿区（山脊）起空中有陨石下落，头顶出现「陨石」预警后砸向当前位置，撞上即坠毁（一击）；操控平移 + 推可躲开，成功躲过每颗 +20 分。<br/>
           · v2.3 飞船 9 级：6 个部件最高 Lv.9（评分 6~54），评分 12 / 21 / 33 / 45 解锁新外观，按顺序解锁 9 档外观（雏鹰号 → 月神号），飞行中也同步变化；钻探机满级 Lv.9 每局额外 +1 月核零件。<br/>
           · v2.3 AI 升级助手：船坞内置离线规则引擎（零 Token、零联网），给出推荐升级、理由、预算/缺口、最快补齐矿区，支持「换一个」「一键连升最多 5 次」；只走正常升级通路，不会偷偷扣资源。<br/>
-          · v2.3 排行榜：船坞或结算卡点「🏆 排行榜」查看本机总榜 Top 10 / 矿区纪录 / 生涯统计，可改机长代号（最多 8 字）、可二次确认清空；成功才计分入榜，失败 / 超时 / R 重开不计分。
+          · v2.3 排行榜：船坞或结算卡点「🏆 排行榜」查看本机总榜 Top 10 / 矿区纪录 / 生涯统计，可改机长代号（最多 8 字）、可二次确认清空；成功才计分入榜，失败 / 超时 / R 重开不计分。<br/>
+                · v2.3.1：船坞的 6 个手动升级部件默认收起为一个按钮「展开手动升级部件（6 个）」，点开弹出 6 张部件卡，再点「收起手动升级部件」收回；展开偏好会记住。
         </div>
       </section>
 
