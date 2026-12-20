@@ -529,7 +529,12 @@
       ].join("");
       var status;
       if (!z.unlocked) {
-        status = '<div class="zone-status lock">🔒 需要评分 ' + z.unlockScore + '</div><div class="zone-clear">当前评分 ' + progress.score() + '</div>';
+        var curSc = progress.score();
+        var gapSc = Math.max(0, z.unlockScore - curSc);
+        var pctSc = Math.max(4, Math.min(100, Math.round(curSc / z.unlockScore * 100)));
+        status = '<div class="zone-status lock">🔒 需要评分 ' + z.unlockScore + '</div>' +
+          '<div class="zone-bar"><i style="width:' + pctSc + '%"></i></div>' +
+          '<div class="zone-clear">当前 ' + curSc + ' 分 · 还差 ' + gapSc + ' 分解锁</div>';
       } else if (z.firstClear) {
         status = '<div class="zone-status ok">可前往</div><div class="zone-status first">首通额外 +50% 矿石</div>';
       } else {
@@ -787,7 +792,28 @@
   $("btn-launch").addEventListener("click", function () { startRound(); });
   $("btn-again").addEventListener("click", function () { startRound(); });
   $("btn-result-hangar").addEventListener("click", function () { sound.blip(); game.goHangar(); });
-  $("btn-reset").addEventListener("click", resetSave);
+  // v2.3.2：船坞「重置存档」改为两次点击确认，3.5 秒不点自动恢复，防误触清档
+  var resetArmTimer = null;
+  function disarmReset() {
+    var rb = $("btn-reset");
+    if (resetArmTimer) { clearTimeout(resetArmTimer); resetArmTimer = null; }
+    if (rb) { rb.classList.remove("armed"); rb.textContent = "重置存档"; }
+  }
+  $("btn-reset").addEventListener("click", function () {
+    var rb = $("btn-reset");
+    if (game.isRunning()) return;
+    if (!rb.classList.contains("armed")) {
+      rb.classList.add("armed");
+      rb.textContent = "再点一次确认";
+      toast("将清空全部矿石 / 部件 / 排行榜，再点一次确认", "bad");
+      log("重置存档：等待二次确认（3.5 秒内再点一次生效）");
+      if (resetArmTimer) clearTimeout(resetArmTimer);
+      resetArmTimer = setTimeout(disarmReset, 3500);
+      return;
+    }
+    disarmReset();
+    resetSave();
+  });
 
   $("parts-grid").addEventListener("click", function (e) {
     var btn = e.target && e.target.closest ? e.target.closest("[data-upgrade]") : null;
@@ -953,6 +979,7 @@
 
   function resetSave() {
     if (game.isRunning()) return;
+    if (typeof disarmReset === "function") disarmReset();
     progress.reset();
     ui.aiPickIdx = 0; ui.aiRec = null; ui.lastRank = null;
     game.zoneId = cfg.startZone;
@@ -1230,7 +1257,7 @@
   window.addEventListener("orientationchange", function () { setTimeout(syncConsole, 150); });
   showScreen("hangar");
   updateConsoleStatus();
-  log("登陆月球 v2.3.1 已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 空中陨石会躲、飞船 9 级外观、离线 AI 升级助手、手动部件默认收起、本机排行榜、2 秒金句贴纸 + 失败增强特效");
+  log("登陆月球 v2.3.2 已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 空中陨石会躲、飞船 9 级外观、离线 AI 升级助手、手动部件默认收起、本机排行榜、2 秒金句贴纸 + 失败增强特效；v2.3.2 UI 打磨：手机调试入口右下角、重置存档二次确认、矿区解锁进度条");
   syncTouchBar();
   // PWA：在 https 或 localhost 下注册 Service Worker（Electron 的 file:// 与局域网 http 不注册，不影响运行）
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
