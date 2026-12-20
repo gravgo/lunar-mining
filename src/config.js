@@ -143,7 +143,7 @@
       "y": 560,
       "maxWidth": 940,
       "fontBase": 112,
-      "life": 0.85
+      "life": 1.0
     },
     "bigBadgeOre": 10,
     "copy": {

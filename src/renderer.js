@@ -20,7 +20,7 @@
     shake: { three: 0.32, two: 0.22, one: 0.16, crash: 1.35, timeout: 0.15 },
     flash: { three: 0.26, two: 0.20, one: 0.14, crash: 1.0, timeout: 0.15 },
     confetti: { three: 26, two: 14, one: 8 },
-    text: { y: 560, maxWidth: 940, fontBase: 112, life: 0.85 }
+    text: { y: 560, maxWidth: 940, fontBase: 112, life: 1.0 }
   };
   var CONFETTI_COLORS = ["#ffd45c", "#fff6d6", "#58e08a", "#7fd3ff", "#ffb347", "#ffffff"];
 
@@ -220,7 +220,7 @@
         if (fun.line) {
           this.sticker = {
             text: fun.line, label: fun.label || "", sub: fun.firstLine || "",
-            success: true, age: 0, life: tx.life || 0.85, y: tx.y || 560
+            success: true, age: 0, life: tx.life || 1.0, y: tx.y || 560
           };
         }
         this.resultDelay = (fb.resultDelay || DEFAULT_FB.resultDelay).success;
@@ -276,7 +276,7 @@
         if (funC.line) {
           this.sticker = {
             text: funC.line, label: funC.label || (isTimeout ? "超时打卡" : "轰！飞船下线"), sub: "",
-            success: false, age: 0, life: txC.life || 0.85, y: txC.y || 560
+            success: false, age: 0, life: txC.life || 1.0, y: txC.y || 560
           };
         }
         this.resultDelay = isTimeout ? (fbc.resultDelay || DEFAULT_FB.resultDelay).timeout : (fbc.resultDelay || DEFAULT_FB.resultDelay).fail;
@@ -1096,7 +1096,7 @@
     var st = this.sticker;
     if (!st) return;
     var ctx = this.ctx, fb = this._fb(), tx = fb.text || DEFAULT_FB.text;
-    var life = st.life || 0.85, age = st.age || 0;
+    var life = st.life || 1.0, age = st.age || 0;
     if (age >= life) { this.sticker = null; return; }
     var maxW = tx.maxWidth || 940;
     var text = st.text || "";
