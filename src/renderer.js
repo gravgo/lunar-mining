@@ -1,4 +1,4 @@
-// 登陆月球 · Canvas 渲染层：深空背景、月球地形、着陆区、飞船、粒子特效、HUD 仪表与结算面板
+// 登陆月球 v2.2 解压反馈版 · Canvas 渲染层：深空背景、月球地形、着陆区、飞船、粒子特效、HUD 仪表、全屏金句贴纸闪字（Canvas 绘制，不遮挡 DOM 结算卡）
 (function (root) {
   "use strict";
   var W = 1080, H = 1920;
@@ -13,6 +13,16 @@
   };
 
   // v2.1 平移操控：操控状态由两通道输入 { thrust, strafe } 决定（画布不再绘制按键面板，触屏按钮为 DOM 层）
+  // v2.2 解压反馈默认参数（cfg.feedback 缺失时兜底；实际以 root.LUNAR_CONFIG.feedback 为准）
+  var DEFAULT_FB = {
+    enabled: true, slowmoMs: 200, slowmoScale: 0.05, slowmoRebound: 1.3,
+    resultDelay: { success: 0.9, fail: 1.5, timeout: 1.2 },
+    shake: { three: 0.32, two: 0.22, one: 0.16, crash: 1.35, timeout: 0.15 },
+    flash: { three: 0.26, two: 0.20, one: 0.14, crash: 1.0, timeout: 0.15 },
+    confetti: { three: 26, two: 14, one: 8 },
+    text: { y: 560, maxWidth: 940, fontBase: 112, life: 0.85 }
+  };
+  var CONFETTI_COLORS = ["#ffd45c", "#fff6d6", "#58e08a", "#7fd3ff", "#ffb347", "#ffffff"];
 
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -44,9 +54,10 @@
     return arr;
   }
 
-  function Renderer(canvas) {
+  function Renderer(canvas, cfg) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
+    this.cfg = cfg || root.LUNAR_CONFIG || {};
     this.particles = [];
     this.rings = [];
     this.texts = [];
@@ -60,8 +71,63 @@
     this.shake = 0;
     this.thrustAcc = 0;
     this.steadyAcc = 0;
+    // v2.2 解压反馈：慢动作 / 闪屏颜色 / 全屏贴纸闪字 / 减少动态效果
+    this.slowmoLeft = 0;
+    this.fxTimeScale = 1;
+    this.sticker = null;
+    this.flashColor = "255,220,180";
+    this.reducedMotion = (typeof root.matchMedia === "function") ? !!root.matchMedia("(prefers-reduced-motion: reduce)").matches : false;
     this.resize();
   }
+
+  // v2.2：读取解压反馈配置（浅合并兜底）
+  Renderer.prototype._fb = function () {
+    var c = (this.cfg && this.cfg.feedback) || (root.LUNAR_CONFIG && root.LUNAR_CONFIG.feedback) || {};
+    if (!c.enabled && c.enabled !== undefined) return c;
+    return c.slowmoMs != null ? c : DEFAULT_FB;
+  };
+
+  // 启动 0.2 秒慢动作顿帧（仅特效时间；reducedMotion 或未启用时不生效）
+  Renderer.prototype._startSlowmo = function () {
+    var fb = this._fb();
+    if (!fb.enabled || this.reducedMotion) { this.slowmoLeft = 0; this.fxTimeScale = 1; return; }
+    var total = (fb.slowmoMs != null ? fb.slowmoMs : 200) / 1000;
+    this.slowmoLeft = Math.max(total, 0);
+    this.fxTimeScale = fb.slowmoScale != null ? fb.slowmoScale : 0.05;
+  };
+
+  // 彩纸撒花（成功）：从画面上沿两侧斜落
+  Renderer.prototype._spawnConfetti = function (n) {
+    for (var i = 0; i < n; i++) {
+      var leftSide = i % 2 === 0;
+      var x = leftSide ? 60 + Math.random() * 380 : 640 + Math.random() * 380;
+      var y = 150 + Math.random() * 260;
+      var ang = (leftSide ? 1 : 1) * (Math.PI / 2) + (leftSide ? 0.45 : -0.45) + (Math.random() - 0.5) * 0.5;
+      this.particles.push({
+        x: x, y: y,
+        vx: Math.cos(ang) * (120 + Math.random() * 140), vy: Math.sin(ang) * (120 + Math.random() * 160),
+        life: 0, maxLife: 1.9 + Math.random() * 0.9,
+        size: 14 + Math.random() * 10,
+        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+        gravity: 200, drag: 0.5, shape: "confetti",
+        rot: Math.random() * Math.PI * 2, rotSpeed: (Math.random() - 0.5) * 14
+      });
+    }
+  };
+
+  // 烟团（坠毁：上升白烟；超时：灰烟；减缓飘散）
+  Renderer.prototype._spawnPuffs = function (n, cx, cy, color, up) {
+    for (var i = 0; i < n; i++) {
+      this.particles.push({
+        x: cx + (Math.random() - 0.5) * 150, y: cy + (Math.random() - 0.5) * 24,
+        vx: (Math.random() - 0.5) * 60, vy: up ? -(70 + Math.random() * 90) : -(20 + Math.random() * 40),
+        life: 0, maxLife: 2.2 + Math.random() * 0.8,
+        size: 30 + Math.random() * 26, color: color,
+        gravity: up ? -40 : -15, drag: 1.4, shape: "smoke",
+        rot: 0, rotSpeed: 0
+      });
+    }
+  };
 
   Renderer.prototype.resize = function () {
     var dpr = Math.min(2, root.devicePixelRatio || 1);
@@ -110,6 +176,10 @@
     this.resultDelay = 0;
     this.flash = 0;
     this.shake = 0;
+    // v2.2
+    this.slowmoLeft = 0;
+    this.fxTimeScale = 1;
+    this.sticker = null;
   };
 
   Renderer.prototype.pushEvent = function (ev) {
@@ -133,30 +203,86 @@
       this.ring(x, gy, { color: "#d7ffe7", r0: 18, r1: 190, life: 0.75, width: 4 });
       this.floatText(x, gy - 120, d.stars >= 3 ? "完美着陆！" : (d.stars === 2 ? "漂亮着陆！" : "着陆成功"), C.gold, 44);
       if (d.rewards) this.floatText(x, gy - 178, "矿石 +" + d.rewards.totalOre + (d.rewards.parts ? " · 月核零件 +" + d.rewards.parts : ""), C.green, 30);
-      this.resultDelay = 0.45;
+      // ---------- v2.2 解压反馈（成功） ----------
+      var fb = this._fb(), tier = d.stars >= 3 ? "three" : (d.stars === 2 ? "two" : "one");
+      var fun = d.fun || {};
+      if (fb.enabled) {
+        var sh = (fb.shake || DEFAULT_FB.shake)[tier], fl = (fb.flash || DEFAULT_FB.flash)[tier];
+        var cfN = (fb.confetti || DEFAULT_FB.confetti)[tier];
+        if (!this.reducedMotion) {
+          this.shake = Math.max(this.shake, sh || 0);
+          this.flash = Math.max(this.flash, fl || 0);
+          this.flashColor = "255,214,110";
+          this._startSlowmo();
+        }
+        this._spawnConfetti(cfN || 0);
+        var tx = fb.text || DEFAULT_FB.text;
+        if (fun.line) {
+          this.sticker = {
+            text: fun.line, label: fun.label || "", sub: fun.firstLine || "",
+            success: true, age: 0, life: tx.life || 0.85, y: tx.y || 560
+          };
+        }
+        this.resultDelay = (fb.resultDelay || DEFAULT_FB.resultDelay).success;
+      } else {
+        this.resultDelay = 0.45;
+      }
     } else if (ev.type === "crash") {
       var cx = Math.max(160, Math.min(920, d.x)), cy = Math.min((d.collisionGroundY != null ? d.collisionGroundY : d.y + 20) - 14, 1628);
-      // 三层冲击波
-      this.ring(cx, cy, { color: "#ffd15c", r0: 20, r1: 460, life: 0.75, width: 14 });
-      this.ring(cx, cy, { color: "#ff7a3a", r0: 12, r1: 330, life: 0.6, width: 9 });
-      this.ring(cx, cy, { color: "#fff1c9", r0: 6, r1: 220, life: 0.45, width: 6 });
-      // 拉丝火花
-      for (var k = 0; k < 56; k++) {
-        this.spawn(cx, cy, { color: ["#ff7a1a", "#ffd15c", "#ff5f5f", "#fff1c9"][k % 4], shape: "streak", speed: 520, life: 1.2, gravity: 260, size: 7, drag: 0.4 });
+      var fbc = this._fb();
+      var funC = d.fun || {};
+      var isTimeout = !!d.timeout || (d.reasons && d.reasons.some && d.reasons.some(function (r) { return String(r).indexOf("任务超时") >= 0; }));
+      if (!isTimeout) {
+        // 三层冲击波
+        this.ring(cx, cy, { color: "#ffd15c", r0: 20, r1: 460, life: 0.75, width: 14 });
+        this.ring(cx, cy, { color: "#ff7a3a", r0: 12, r1: 330, life: 0.6, width: 9 });
+        this.ring(cx, cy, { color: "#fff1c9", r0: 6, r1: 220, life: 0.45, width: 6 });
+        // 拉丝火花
+        for (var k = 0; k < 56; k++) {
+          this.spawn(cx, cy, { color: ["#ff7a1a", "#ffd15c", "#ff5f5f", "#fff1c9"][k % 4], shape: "streak", speed: 520, life: 1.2, gravity: 260, size: 8, drag: 0.4 });
+        }
+        // 船体碎片（旋转方块）
+        var debrisCols = ["#e8c45a", "#c3c9d6", "#8d95a8", "#565d70", "#ff7a1a", "#c79a2e"];
+        for (var dbi = 0; dbi < 30; dbi++) {
+          this.spawn(cx, cy, { color: debrisCols[dbi % debrisCols.length], shape: "debris", speed: 420, life: 2.4, gravity: 560, size: 16, drag: 0.15, rotSpeed: (Math.random() - 0.5) * 22 });
+        }
+        // 烟尘
+        for (var si = 0; si < 18; si++) this.spawn(cx + (Math.random() - 0.5) * 70, cy + (Math.random() - 0.5) * 30, { color: "#7b7f8c", shape: "smoke", speed: 140, life: 2.0, gravity: -70, size: 34, drag: 1.6 });
+        this.flash = 0.8;
+        this.flashColor = "255,170,120";
+        this.shake = 1.0;
+        this.floatText(cx, cy - 140, "坠毁！", C.red, 56);
+        this.floatText(cx, cy - 84, "重摔落地 · 飞船解体", "#ffb3b3", 26);
+        if (d.rewards) this.floatText(cx, cy - 190, "维修费 -" + d.rewards.repairPaid + " 矿石", "#ffb3b3", 26);
       }
-      // 船体碎片（旋转方块）
-      var debrisCols = ["#e8c45a", "#c3c9d6", "#8d95a8", "#565d70", "#ff7a1a", "#c79a2e"];
-      for (var dbi = 0; dbi < 30; dbi++) {
-        this.spawn(cx, cy, { color: debrisCols[dbi % debrisCols.length], shape: "debris", speed: 420, life: 2.4, gravity: 560, size: 16, drag: 0.15, rotSpeed: (Math.random() - 0.5) * 22 });
+      // ---------- v2.2 解压反馈（失败 / 超时） ----------
+      if (fbc.enabled) {
+        if (isTimeout) {
+          // 超时：不炸，只轻微晃动 + 灰白闪光 + 灰烟（泄气感）
+          this.flash = 0.3;
+          this.flashColor = "220,225,235";
+          this.shake = 0.15;
+          this._spawnPuffs(8, cx, Math.min(cy, 1500) - 30, "#aab2c4", false);
+          this.floatText(cx, Math.min(cy, 1500) - 100, "任务超时", C.inkDim, 44);
+        } else {
+          this._spawnPuffs(6, cx, cy - 30, "#e3e7ef", true); // 气球放气意象：上升白烟
+          this.flash = Math.max(this.flash, (fbc.flash || DEFAULT_FB.flash).crash);
+          this.flashColor = "255,170,120";
+          this.shake = Math.max(this.shake, (fbc.shake || DEFAULT_FB.shake).crash);
+        }
+        if (!this.reducedMotion) this._startSlowmo();
+        else { this.shake = 0; this.flash = 0; }
+        var txC = fbc.text || DEFAULT_FB.text;
+        if (funC.line) {
+          this.sticker = {
+            text: funC.line, label: funC.label || (isTimeout ? "超时打卡" : "轰！飞船下线"), sub: "",
+            success: false, age: 0, life: txC.life || 0.85, y: txC.y || 560
+          };
+        }
+        this.resultDelay = isTimeout ? (fbc.resultDelay || DEFAULT_FB.resultDelay).timeout : (fbc.resultDelay || DEFAULT_FB.resultDelay).fail;
+      } else {
+        this.resultDelay = 1.0;
       }
-      // 烟尘
-      for (var si = 0; si < 18; si++) this.spawn(cx + (Math.random() - 0.5) * 70, cy + (Math.random() - 0.5) * 30, { color: "#7b7f8c", shape: "smoke", speed: 140, life: 2.0, gravity: -70, size: 34, drag: 1.6 });
-      this.flash = 0.8;
-      this.shake = 1.0;
-      this.floatText(cx, cy - 140, "坠毁！", C.red, 56);
-      this.floatText(cx, cy - 84, "重摔落地 · 飞船解体", "#ffb3b3", 26);
-      if (d.rewards) this.floatText(cx, cy - 190, "维修费 -" + d.rewards.repairPaid + " 矿石", "#ffb3b3", 26);
-      this.resultDelay = 1.0; // 先播完爆炸碎片再弹结算卡
     } else if (ev.type === "like_fuel") {
       this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - 60, "点赞助力 燃料+" + (d.fuelDelta || ""), C.green, 28);
     } else if (ev.type === "window") {
@@ -683,6 +809,14 @@
         ctx.closePath();
         ctx.fill();
         ctx.restore();
+      } else if (p.shape === "confetti") {
+        // v2.2 彩纸：旋转 + 翻飞闪烁
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate((p.rot || 0) + p.life * (p.rotSpeed || 7));
+        var flip = 0.35 + Math.abs(Math.cos(p.life * 7 + (p.rot || 0))) * 0.65;
+        ctx.fillRect(-p.size / 2, -p.size * 0.3 * flip, p.size, p.size * 0.6 * flip);
+        ctx.restore();
       } else {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (0.5 + a * 0.5), 0, Math.PI * 2);
@@ -957,6 +1091,104 @@
     }
   };
 
+  // ---------- v2.2 解压反馈：全屏贴纸闪字 ----------
+  Renderer.prototype._drawSticker = function () {
+    var st = this.sticker;
+    if (!st) return;
+    var ctx = this.ctx, fb = this._fb(), tx = fb.text || DEFAULT_FB.text;
+    var life = st.life || 0.85, age = st.age || 0;
+    if (age >= life) { this.sticker = null; return; }
+    var maxW = tx.maxWidth || 940;
+    var text = st.text || "";
+    var chars = text.split("");
+    var len = chars.length;
+    var base = tx.fontBase || 112;
+    var size = len <= 6 ? Math.round(base * 1.05) : (len <= 8 ? Math.round(base * 0.93) : (len <= 10 ? Math.round(base * 0.82) : Math.round(base * 0.74)));
+    var fontOf = function (s) { return "900 " + s + "px 'PingFang SC','Microsoft YaHei',sans-serif"; };
+    ctx.font = fontOf(size);
+    var w = ctx.measureText(text).width;
+    if (w > maxW) { size = Math.max(40, Math.floor(size * maxW / w)); ctx.font = fontOf(size); }
+    // 弹性砸入 → 轻微呼吸 → 上移淡出
+    var scale = 1, alpha = 1, dy = 0;
+    if (age < 0.12) {
+      var p = Math.max(0, age / 0.12);
+      var c1 = 1.70158, c3 = c1 + 1;
+      var ease = 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+      scale = 1.55 - 0.55 * ease;
+      alpha = Math.min(1, 0.25 + p * 1.6);
+    } else if (age < 0.55) {
+      scale = 1 + Math.sin((age - 0.12) * 12) * 0.015;
+    } else {
+      var p2 = Math.min(1, (age - 0.55) / Math.max(0.01, life - 0.55));
+      dy = -40 * p2;
+      alpha = 1 - p2;
+    }
+    var mainCol = st.success ? "#ffd45c" : "#ff6b6b";
+    var glowCol = st.success ? "rgba(255,200,80,0.9)" : "rgba(255,90,90,0.85)";
+    var gradStops = st.success ? ["#fff7d6", "#ffd45c", "#ffb347"] : ["#ffe0e0", "#ff7a7a", "#ff4040"];
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.translate(W / 2, (st.y || 560) + dy);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    // 上方胶囊小标签
+    if (st.label) {
+      var lfont = "800 30px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.font = lfont;
+      var lw = ctx.measureText(st.label).width;
+      var pw = lw + 52, ph = 52, py = -(size * 0.5 + 86);
+      ctx.fillStyle = "rgba(6,10,26,0.82)";
+      roundRect(ctx, -pw / 2, py, pw, ph, 26); ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = mainCol;
+      roundRect(ctx, -pw / 2, py, pw, ph, 26); ctx.stroke();
+      ctx.fillStyle = mainCol;
+      ctx.fillText(st.label, 0, py + ph / 2 + 1);
+    }
+    // 大号金句
+    ctx.save();
+    ctx.rotate(-0.055);
+    ctx.scale(scale, scale);
+    ctx.font = fontOf(size);
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = glowCol;
+    ctx.shadowBlur = 28;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(8, size * 0.2);
+    ctx.strokeStyle = "rgba(6,9,24,0.92)";
+    ctx.strokeText(text, 0, 0);
+    var grad = ctx.createLinearGradient(0, -size * 0.55, 0, size * 0.55);
+    grad.addColorStop(0, gradStops[0]); grad.addColorStop(0.55, gradStops[1]); grad.addColorStop(1, gradStops[2]);
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = Math.max(3, size * 0.045);
+    ctx.strokeStyle = mainCol;
+    ctx.strokeText(text, 0, 0);
+    ctx.fillStyle = grad;
+    // 逐字绘制：加一点点错落摇摆，让文字更"跳"
+    var total = w, cx0 = -total / 2;
+    for (var i = 0; i < len; i++) {
+      var ch = chars[i];
+      var cw = ctx.measureText(ch).width;
+      var wobble = Math.sin((this.time * 9 + i * 0.9)) * (age < 0.6 ? 2.2 : 0);
+      ctx.fillText(ch, cx0 + cw / 2, wobble);
+      cx0 += cw;
+    }
+    ctx.restore();
+    // 首通追加句
+    if (st.sub) {
+      ctx.font = "800 38px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.lineWidth = 8; ctx.strokeStyle = "rgba(6,9,24,0.9)";
+      var sy = size * 0.55 + 70;
+      ctx.strokeText(st.sub, 0, sy);
+      ctx.fillStyle = "#ffe9a8";
+      ctx.fillText(st.sub, 0, sy);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+    ctx.textBaseline = "alphabetic";
+  };
+
   // ---------- 覆盖层（倒计时；船坞、矿区、结算为 DOM 界面） ----------
   Renderer.prototype._drawOverlay = function (game) {
     var ctx = this.ctx;
@@ -990,9 +1222,31 @@
   // ---------- 主入口 ----------
   Renderer.prototype.draw = function (game, dt) {
     var ctx = this.ctx;
-    dt = Math.min(0.05, dt || 0.016);
-    this.time += dt;
+    var realDt = Math.min(0.05, dt || 0.016);
+    this.time += realDt;
     this._terrain = game.terrain;
+
+    // v2.2 慢动作：触发后 0.2s 内特效时间先 ×0.05 顿帧，再 1.3 倍回弹（真实时间计时，不影响物理与 resultDelay）
+    var fb = this._fb();
+    var fxDt = realDt;
+    if (this.slowmoLeft > 0 && !this.reducedMotion) {
+      var total = (fb.slowmoMs != null ? fb.slowmoMs : 200) / 1000;
+      var sc = fb.slowmoScale != null ? fb.slowmoScale : 0.05;
+      var rb = fb.slowmoRebound != null ? fb.slowmoRebound : 1.3;
+      this.slowmoLeft = Math.max(0, this.slowmoLeft - realDt);
+      var elapsed = total - this.slowmoLeft;
+      if (this.slowmoLeft <= 0 || elapsed >= total) { this.slowmoLeft = 0; this.fxTimeScale = 1; }
+      else {
+        var holdEnd = total * 0.6;
+        if (elapsed < holdEnd) this.fxTimeScale = sc;
+        else this.fxTimeScale = sc + (rb - sc) * ((elapsed - holdEnd) / (total - holdEnd));
+      }
+      fxDt = realDt * this.fxTimeScale;
+    } else {
+      this.slowmoLeft = 0;
+      this.fxTimeScale = 1;
+    }
+    dt = fxDt;
 
     // 更新粒子 / 环 / 文本 / 消息
     var i;
@@ -1018,12 +1272,16 @@
       if (this.beams[i].life >= this.beams[i].maxLife) this.beams.splice(i, 1);
     }
     if (this.giftBanner) {
-      this.giftBanner.life += dt;
+      this.giftBanner.life += realDt;
       if (this.giftBanner.life >= this.giftBanner.maxLife) this.giftBanner = null;
     }
-    if (this.resultDelay > 0) this.resultDelay = Math.max(0, this.resultDelay - dt);
+    if (this.resultDelay > 0) this.resultDelay = Math.max(0, this.resultDelay - realDt);
+    if (this.sticker) {
+      this.sticker.age += realDt;
+      if (this.sticker.age >= this.sticker.life) this.sticker = null;
+    }
     for (i = this.feed.length - 1; i >= 0; i--) {
-      this.feed[i].life -= dt;
+      this.feed[i].life -= realDt;
       if (this.feed[i].life <= 0) this.feed.splice(i, 1);
     }
     this.flash = Math.max(0, this.flash - dt * 1.8);
@@ -1071,12 +1329,13 @@
     ctx.restore();
 
     if (this.flash > 0) {
-      ctx.fillStyle = "rgba(255,220,180," + this.flash + ")";
+      ctx.fillStyle = "rgba(" + (this.flashColor || "255,220,180") + "," + Math.min(1, this.flash).toFixed(3) + ")";
       ctx.fillRect(0, 0, W, H);
     }
 
     this._drawDanger(game);
     this._drawHud(game);
+    this._drawSticker();
     this._drawOverlay(game);
   };
 

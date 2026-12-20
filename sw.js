@@ -1,5 +1,5 @@
-// 登陆月球 v2.1 PWA Service Worker：首次访问后离线可玩（需 https 或 localhost）
-var CACHE = "lunar-v2-cache-2";
+// 登陆月球 v2.2 PWA Service Worker：首次访问后离线可玩（需 https 或 localhost）
+var CACHE = "lunar-v2-cache-3";
 var ASSETS = [
   "./",
   "./index.html",

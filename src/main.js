@@ -1,4 +1,4 @@
-// 登陆月球 v2.1 平移操控版 · 应用主控：界面渲染（船坞 / 矿区 / 结算）、操控输入（键盘双通道 + 手机三键触屏）、合成音效、调试台
+// 登陆月球 v2.2 解压反馈版 · 应用主控：界面渲染（船坞 / 矿区 / 结算 + 今日金句）、操控输入（键盘双通道 + 手机三键触屏）、合成音效（含成功/失败解压音效曲线）、调试台
 (function () {
   "use strict";
   var cfg = window.LUNAR_CONFIG;
@@ -7,7 +7,7 @@
   var progress = new window.Lunar.Progress(cfg, storage);
   var game = new window.Lunar.Game(cfg, progress);
   var canvas = document.getElementById("game");
-  var renderer = new window.Lunar.Renderer(canvas);
+  var renderer = new window.Lunar.Renderer(canvas, cfg);
 
   var $ = function (id) { return document.getElementById(id); };
   var ui = { screen: null, resultShown: false, statusAcc: 1 };
@@ -43,6 +43,7 @@
   // ---------- 合成音效（WebAudio，无外部资源） ----------
   var sound = {
     ctx: null, master: null, engineGain: null, enabled: true,
+    resultGain: null, _resultNodes: [],
     ensure: function () {
       if (this.ctx) { if (this.ctx.state === "suspended") this.ctx.resume().catch(function () {}); return; }
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -93,7 +94,147 @@
     blip: function () { this.tone(480, 0.12, "sine", 0.12, 0); },
     upgrade: function () { this.tone(523, 0.16, "triangle", 0.18, 0); this.tone(659, 0.16, "triangle", 0.18, 0.08); this.tone(784, 0.3, "triangle", 0.2, 0.16); },
     land: function () { this.tone(523, 0.3, "triangle", 0.2, 0); this.tone(659, 0.3, "triangle", 0.2, 0.12); this.tone(784, 0.5, "triangle", 0.22, 0.24); },
-    crash: function () { this.noise(1.3, 0.62); this.tone(110, 0.8, "sawtooth", 0.3, 0); this.tone(55, 1.0, "sine", 0.34, 0.02); this.tone(40, 0.5, "square", 0.12, 0.16); this.tone(28, 0.6, "sine", 0.22, 0.3); }
+    crash: function () { this.noise(1.3, 0.62); this.tone(110, 0.8, "sawtooth", 0.3, 0); this.tone(55, 1.0, "sine", 0.34, 0.02); this.tone(40, 0.5, "square", 0.12, 0.16); this.tone(28, 0.6, "sine", 0.22, 0.3); },
+
+    // ---------- v2.2 解压反馈：结算音（全部走独立的 resultGain，重开/切屏可一键停掉） ----------
+    _resultBus: function () {
+      if (!this.ctx || !this.enabled) return null;
+      if (!this.resultGain) {
+        this.resultGain = this.ctx.createGain();
+        this.resultGain.gain.value = 1;
+        this.resultGain.connect(this.master);
+        this._resultNodes = [];
+      }
+      return this.resultGain;
+    },
+    stopResult: function () {
+      var now = 0;
+      try { now = this.ctx ? this.ctx.currentTime : 0; } catch (e) {}
+      var nodes = this._resultNodes || [];
+      for (var i = 0; i < nodes.length; i++) { try { nodes[i].stop(now); } catch (e) {} }
+      this._resultNodes = [];
+      if (this.resultGain) {
+        try { this.resultGain.gain.cancelScheduledValues(now); this.resultGain.gain.setValueAtTime(0.0001, now); } catch (e) {}
+        var g = this.resultGain; this.resultGain = null;
+        setTimeout(function () { try { g.disconnect(); } catch (e) {} }, 80);
+      }
+    },
+    // 结算音基础音元：支持滑音 / 低通扫频 / 左右声像 / 颤音
+    rTone: function (freq, dur, type, vol, when, opt) {
+      var bus = this._resultBus();
+      if (!bus) return;
+      opt = opt || {};
+      var ctx = this.ctx, t0 = ctx.currentTime + (when || 0);
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type || "sine";
+      o.frequency.setValueAtTime(freq, t0);
+      if (opt.freqEnd != null) o.frequency.exponentialRampToValueAtTime(Math.max(20, opt.freqEnd), t0 + dur);
+      var last = o;
+      if (opt.lowpassFrom != null) {
+        var f = ctx.createBiquadFilter(); f.type = "lowpass";
+        f.frequency.setValueAtTime(opt.lowpassFrom, t0);
+        f.frequency.exponentialRampToValueAtTime(Math.max(60, opt.lowpassTo || 300), t0 + dur);
+        last.connect(f); last = f;
+      }
+      if (opt.pan != null && ctx.createStereoPanner) {
+        var p = ctx.createStereoPanner(); p.pan.value = opt.pan; last.connect(p); last = p;
+      }
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(vol || 0.2, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      last.connect(g); g.connect(bus);
+      o.start(t0); o.stop(t0 + dur + 0.05);
+      this._resultNodes.push(o);
+      if (opt.vibrato) {
+        var lfo = ctx.createOscillator(), lg = ctx.createGain();
+        lfo.frequency.value = opt.vibrato.rate || 10;
+        lg.gain.value = opt.vibrato.depth || 10;
+        lfo.connect(lg); lg.connect(o.frequency);
+        lfo.start(t0); lfo.stop(t0 + dur + 0.05);
+        this._resultNodes.push(lfo);
+      }
+    },
+    rNoise: function (dur, vol, when, f0, f1, filterType) {
+      var bus = this._resultBus();
+      if (!bus) return;
+      var ctx = this.ctx, t0 = ctx.currentTime + (when || 0);
+      var n = Math.floor(ctx.sampleRate * dur);
+      var buf = ctx.createBuffer(1, Math.max(1, n), ctx.sampleRate);
+      var d = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      var s = ctx.createBufferSource(); s.buffer = buf;
+      var f = ctx.createBiquadFilter(); f.type = filterType || "lowpass";
+      f.frequency.setValueAtTime(f0 || 1100, t0);
+      if (f1 != null) f.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + dur);
+      var g = ctx.createGain(); g.gain.value = vol || 0.4;
+      s.connect(f); f.connect(g); g.connect(bus);
+      s.start(t0);
+      this._resultNodes.push(s);
+    },
+    _bells: function (notes, count, startAt, step, panSpread) {
+      for (var i = 0; i < count; i++) {
+        var f = notes[(i * 3 + Math.floor(Math.random() * 2)) % notes.length];
+        this.rTone(f, 0.22, "sine", 0.09, startAt + i * step + Math.random() * 0.03, { pan: panSpread ? (i % 2 ? 0.45 : -0.45) : 0 });
+      }
+    },
+    resultSuccess: function (stars, firstClear, combo) {
+      if (!this.enabled) return;
+      this.stopResult();
+      var s = stars >= 3 ? 3 : (stars === 2 ? 2 : 1);
+      // ① 落地闷响
+      this.rTone(98, 0.28, "sine", 0.30, 0, { freqEnd: 48 });
+      // ② 三音上行（★ 只取前两音）
+      var up = s === 1 ? [523, 659] : [523, 659, 784];
+      for (var i = 0; i < up.length; i++) this.rTone(up[i], 0.18, "triangle", 0.20, 0.02 + i * 0.12);
+      // ③ ★★★ 四音琶音
+      if (s === 3) {
+        var arp = [523, 659, 784, 1047];
+        for (var j = 0; j < arp.length; j++) {
+          this.rTone(arp[j], 0.16, "triangle", 0.15, 0.30 + j * 0.09);
+          this.rTone(arp[j], 0.14, "square", 0.05, 0.30 + j * 0.09);
+        }
+      }
+      // ④ 高频铃音撒落
+      var bells = [1319, 1568, 1760, 2093, 2349, 2637];
+      this._bells(bells, s === 3 ? 6 : (s === 2 ? 3 : 1), 0.42, 0.055, true);
+      // 首通彩蛋 + 连续 3 次成功号角
+      if (firstClear) {
+        this.rTone(2093, 0.25, "sine", 0.10, 0.55);
+        this.rTone(2637, 0.20, "sine", 0.08, 0.67);
+      }
+      if (combo) {
+        var chords = [[523, 659], [587, 784], [659, 880]];
+        for (var c = 0; c < chords.length; c++) {
+          for (var q = 0; q < 2; q++) {
+            this.rTone(chords[c][q], 0.13, "square", 0.06, 0.62 + c * 0.14);
+            this.rTone(chords[c][q], 0.13, "triangle", 0.09, 0.62 + c * 0.14);
+          }
+        }
+      }
+    },
+    resultFail: function (kind, repairPaid) {
+      if (!this.enabled) return;
+      this.stopResult();
+      var timeout = kind === "timeout";
+      if (!timeout) {
+        // ① 强化「轰」
+        this.rNoise(1.3, 0.62, 0, 1100, 110);
+        this.rTone(110, 0.8, "sawtooth", 0.30, 0, { freqEnd: 60 });
+        this.rTone(55, 1.0, "sine", 0.34, 0.02, { freqEnd: 28 });
+        this.rTone(40, 0.5, "square", 0.12, 0.16);
+        this.rTone(28, 0.6, "sine", 0.22, 0.30);
+        // ② 泄气下滑「噗——」
+        this.rTone(520, 0.55, "triangle", 0.18, 0.35, { freqEnd: 90, vibrato: { rate: 11, depth: 14 }, lowpassFrom: 1400, lowpassTo: 300 });
+        // ③ 滑稽木鱼「咚」
+        this.rTone(196, 0.12, "sine", 0.20, 1.0, { freqEnd: 150 });
+        this.rNoise(0.05, 0.16, 1.0, 900, 900, "bandpass");
+      } else {
+        // 超时：泄气轻音 + 下班铃
+        this.rTone(420, 0.45, "triangle", 0.12, 0, { freqEnd: 110, vibrato: { rate: 9, depth: 10 }, lowpassFrom: 1200, lowpassTo: 320 });
+        this.rTone(1047, 0.20, "triangle", 0.14, 1.20);
+        this.rTone(784, 0.35, "triangle", 0.14, 1.40);
+      }
+    }
   };
 
   // 舞台等比缩放；窄屏（手机）底部为触屏三键预留空间，舞台整体上移居中
@@ -272,6 +413,26 @@
     $("result-stats").innerHTML = cells.map(function (c) {
       return '<div class="stat-cell"><span>' + c[0] + '</span><b>' + c[1] + '</b></div>';
     }).join("");
+
+    // ---------- v2.2 结算卡「今日金句」 ----------
+    var fun = r.fun || {};
+    var jokeEl = $("result-joke"), jokeSub = $("result-joke-sub");
+    if (jokeEl) {
+      jokeEl.textContent = fun.line ? "「" + fun.line + "」" : "";
+      jokeEl.style.display = fun.line ? "" : "none";
+      jokeEl.setAttribute("data-tag", fun.tag || "");
+      jokeEl.setAttribute("data-pool", fun.pool || "");
+      jokeEl.setAttribute("data-label", fun.label || "");
+    }
+    if (jokeSub) {
+      var sub = "";
+      if (fun.firstLine) sub = "首通彩蛋 · " + fun.firstLine;
+      else if (fun.extra) sub = fun.extra;
+      if (fun.combo) sub = (sub ? sub + " · " : "") + "三连成功 · 手感正热！";
+      jokeSub.textContent = sub;
+      jokeSub.style.display = sub ? "" : "none";
+    }
+    if (window.LunarApp) window.LunarApp.lastFun = fun ? JSON.parse(JSON.stringify(fun)) : null;
   }
 
   // ---------- 事件桥 ----------
@@ -281,19 +442,26 @@
     if (ev.type === "round_start") {
       hideScreens();
       ui.resultShown = false;
+      sound.stopResult();
       sound.tick();
       log("开始着陆：" + d.zoneName + "（种子 " + d.seed + "）" + (d.restart ? " · 重开（不计成绩）" : "") + " · ← → 平移 / ↑ 空格 推");
     } else if (ev.type === "flying") {
       log("进入飞行阶段 · 剩余 " + cfg.physics.timeLimit + " 秒");
     } else if (ev.type === "land") {
-      sound.land();
+      // v2.2：成功用整条「结算音」替代旧 land 提示音
+      if (!(cfg.feedback && cfg.feedback.enabled === false)) sound.resultSuccess(d.stars, !!(d.rewards && d.rewards.firstClear), !!(d.fun && d.fun.combo));
+      else sound.land();
       var rw = d.rewards || {};
-      log("着陆成功 " + d.stars + "★：" + d.zoneName + " · 矿石 +" + rw.totalOre + (rw.parts ? " · 月核零件 +" + rw.parts : "") + (rw.firstClear ? "（首通 +" + rw.firstClearBonus + "）" : ""));
+      log("着陆成功 " + d.stars + "★：" + d.zoneName + " · 矿石 +" + rw.totalOre + (rw.parts ? " · 月核零件 +" + rw.parts : "") + (rw.firstClear ? "（首通 +" + rw.firstClearBonus + "）" : "") + (d.fun ? " · 金句「" + d.fun.line + "」" : ""));
     } else if (ev.type === "crash") {
-      sound.crash();
+      // v2.2：失败 / 超时用整条「结算音」
+      var isTo = !!d.timeout || (d.reasons && d.reasons.some && d.reasons.some(function (r) { return String(r).indexOf("任务超时") >= 0; }));
+      if (!(cfg.feedback && cfg.feedback.enabled === false)) sound.resultFail(isTo ? "timeout" : "crash", (d.rewards && d.rewards.repairPaid) || 0);
+      else sound.crash();
       var rw2 = d.rewards || {};
-      log("着陆失败：" + d.reasonText + " · 维修费 -" + (rw2.repairPaid || 0) + " 矿石");
+      log("着陆失败：" + d.reasonText + " · 维修费 -" + (rw2.repairPaid || 0) + " 矿石" + (d.fun ? " · 金句「" + d.fun.line + "」" : ""));
     } else if (ev.type === "screen") {
+      sound.stopResult();
       if (d.screen === "hangar") showScreen("hangar");
       else if (d.screen === "map") showScreen("map");
     } else if (ev.type === "zone_select") {
@@ -395,7 +563,7 @@
   $("dev-reset").addEventListener("click", resetSave);
   $("btn-sound").addEventListener("click", function () {
     sound.enabled = !sound.enabled;
-    if (sound.enabled) sound.ensure();
+    if (sound.enabled) sound.ensure(); else sound.stopResult();
     this.textContent = "音效：" + (sound.enabled ? "开" : "关");
   });
 
@@ -623,7 +791,7 @@
     cfg: cfg, game: game, progress: progress, renderer: renderer, sound: sound,
     startRound: startRound, restartLanding: restartLanding, showScreen: showScreen, renderHangar: renderHangar, renderMap: renderMap,
     renderResult: renderResult, fitStage: fitStage, toast: toast, resetSave: resetSave,
-    toggleConsole: setConsoleVisible, touchBtns: touchBtns, keys: keys
+    toggleConsole: setConsoleVisible, touchBtns: touchBtns, keys: keys, lastFun: null
   };
 
   // ---------- 启动 ----------
@@ -636,7 +804,7 @@
   window.addEventListener("orientationchange", function () { setTimeout(syncConsole, 150); });
   showScreen("hangar");
   updateConsoleStatus();
-  log("登陆月球 v2.1 平移操控版已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键）");
+  log("登陆月球 v2.2 解压反馈版已就绪：← → 平移飞船、↑ / 空格 主推进，Enter 开始 / 再来一局，R 重开本次着陆（手机端用底部三键） · 成功/失败有全屏金句闪字 + 合成音效");
   syncTouchBar();
   // PWA：在 https 或 localhost 下注册 Service Worker（Electron 的 file:// 与局域网 http 不注册，不影响运行）
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {

@@ -1,6 +1,7 @@
-// 登陆月球 v2.1 平移操控版 · 游戏状态机：船坞 HANGAR / 矿区选择 MAP / 倒计时 / 着陆采矿 FLYING / 结算 RESULT
+// 登陆月球 v2.2 解压反馈版 · 游戏状态机：船坞 HANGAR / 矿区选择 MAP / 倒计时 / 着陆采矿 FLYING / 结算 RESULT
 // 玩法：玩家手动操控飞船（左右平移 + 主推进减速）落进绿色着陆区；飞船自动保持垂直
 // 成功按星级与矿区产出矿石、月核零件，失败扣维修费；R「重开本次着陆」作废本局：不扣维修费、不计成绩、不加着陆次数
+// v2.2：_finish() 抽签写入 result.fun（金句 / 标签 / 追加句 / 肉疼行 / 连击），失败文案按次交替「自嘲搞笑 / 温柔安慰」
 (function (root) {
   "use strict";
 
@@ -23,6 +24,10 @@
     this.countdownTotal = 3;
     this.countdownRemaining = 3;
     this.autoReturnDelay = 0; // 预留：自动返回船坞时长（当前由界面按钮触发）
+    // v2.2 解压反馈：会话内计数（不写存档）
+    this.failCount = 0;      // 失败次数（含超时）：奇数抽「自嘲搞笑」、偶数抽「温柔安慰」
+    this.successStreak = 0;  // 连续成功次数：失败 / R 重开清零，3 的倍数触发连击彩蛋
+    this._lastPick = {};     // 每个文案池上一次抽到的句子（避免连续重复）
   }
 
   Game.prototype._resetInput = function () {
@@ -127,10 +132,63 @@
     if (!this.isRunning()) return { ok: false, code: "not_running" };
     var zone = this.zone();
     if (!zone) return { ok: false, code: "no_zone" };
+    this.successStreak = 0; // R 重开清零连胜（不算失败，failCount 不变）
     return this._beginCountdown(seed, true);
   };
 
   Game.prototype.canAcceptInput = function () { return this.phase === this.phases.FLYING; };
+
+  // ---------- v2.2 解压反馈：文案抽签（确定性 + 同池不连续重复） ----------
+  // idx = (round * 7 + seed + salt) % pool.length；抽中与上次同池相同的句子则顺延一位
+  Game.prototype._pickCopy = function (poolName, salt) {
+    var fb = this.cfg.feedback || {};
+    var pool = (fb.copy && fb.copy[poolName]) || [];
+    if (!pool.length) return "";
+    var seed = (this.terrain && this.terrain.seed) || 0;
+    var n = pool.length;
+    var idx = ((this.round * 7 + seed + (salt || 0)) % n + n) % n;
+    if (this._lastPick[poolName] === pool[idx]) idx = (idx + 1) % n;
+    this._lastPick[poolName] = pool[idx];
+    return pool[idx];
+  };
+
+  // 组装本次结算的解压反馈数据：金句 / 上方小标签 / 追加句 / 肉疼行 / 连击彩蛋
+  Game.prototype._buildFun = function (success, stars, timeout) {
+    var fb = this.cfg.feedback || {};
+    var fun = { pool: "", line: "", label: "", tag: "", firstLine: "", extra: "", extraBadge: "", combo: false };
+    if (success) {
+      var st = stars >= 3 ? "three" : (stars === 2 ? "two" : "one");
+      fun.pool = st;
+      fun.line = this._pickCopy(st, 0);
+      fun.label = stars >= 3 ? "★★★ 完美着陆" : (stars === 2 ? "★★ 漂亮着陆" : "★ 着陆成功");
+      fun.tag = "success";
+      fun.combo = this.successStreak > 0 && this.successStreak % 3 === 0;
+      if (this.result && this.result.rewards && this.result.rewards.firstClear) {
+        fun.tag = "firstClear";
+        fun.firstLine = this._pickCopy("firstClear", 0);
+      }
+    } else if (timeout) {
+      fun.pool = "failTimeout";
+      fun.line = this._pickCopy("failTimeout", 0);
+      fun.label = "超时打卡";
+      fun.tag = "timeout";
+    } else {
+      var selfTurn = this.failCount % 2 === 1;
+      fun.pool = selfTurn ? "failSelf" : "failComfort";
+      fun.line = this._pickCopy(fun.pool, selfTurn ? 0 : 1);
+      fun.label = "轰！飞船下线";
+      fun.tag = fun.pool; // failSelf / failComfort
+    }
+    if (!success) {
+      var rw = (this.result && this.result.rewards) || {};
+      var paid = rw.repairPaid || 0;
+      var ex = (fb.copy && fb.copy.failExtra) || {};
+      if (paid <= 0) fun.extra = ex.zero || "";
+      else fun.extra = (ex.normal || "").replace("{n}", String(paid));
+      if (paid > 0 && paid >= (fb.bigBadgeOre || 10) && paid >= (rw.repairCost || 0)) fun.extraBadge = ex.bigBadge || "";
+    }
+    return fun;
+  };
 
   // 手动操控：并行双通道 { thrust: bool, strafe: -1|0|1 }；缺失或非法值按「无操作」处理
   Game.prototype.setInput = function (input) {
@@ -166,6 +224,7 @@
     var vy = Math.abs(p.vy), vx = Math.abs(p.vx);
     var offset = Math.abs(p.x - this.terrain.safe.center);
     var halfW = this.terrain.safe.width / 2;
+    var timeout = !success && !collision && reasons.some(function (r) { return String(r).indexOf("任务超时") >= 0; });
     var stars = 0;
     if (success) {
       var t3 = (sr && sr.three) || { vy: 45, vx: 30, offsetRatio: 0.35, minFuel: 15 };
@@ -179,15 +238,20 @@
       success: success, stars: stars,
       reasons: reasons.slice(),
       reasonText: reasons.length ? reasons.join("、") : "稳稳落在着陆区",
+      timeout: timeout,
       elapsed: this.elapsed, fuelLeft: p.fuel, fuelMax: p.fuelMax,
       vy: p.vy, vx: p.vx, impactSpeed: Math.sqrt(p.vy * p.vy + p.vx * p.vx), offset: offset,
       zone: this.terrain.zoneAt(p.x), x: p.x, y: p.y,
       round: this.round, zoneId: this.zoneId, zoneName: zone.name || "",
       seed: this.terrain.seed,
       collisionGroundY: collision ? collision.groundY : null,
-      rewards: null
+      rewards: null,
+      fun: null
     };
     if (this.progress) this.progress.applyResult(this.result);
+    // v2.2：更新会话计数并抽签（在 applyResult 之后，才能读到 rewards.firstClear）
+    if (success) { this.successStreak += 1; } else { this.successStreak = 0; this.failCount += 1; }
+    this.result.fun = this._buildFun(success, stars, timeout);
     this.phase = this.phases.RESULT;
     this._resetInput();
     this._emit(success ? "land" : "crash", this.result);

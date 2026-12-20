@@ -215,6 +215,15 @@ html, body {
 .stars .off { color: rgba(160, 170, 200, 0.28); }
 .result-sub { text-align: center; font-size: 28px; color: #c7d6f5; line-height: 1.45; }
 .result-card.fail .result-sub { color: #ffb3b3; }
+/* v2.2 结算卡「今日金句」 */
+.result-joke {
+  text-align: center; font-size: 42px; font-weight: 900; color: #ffe9a8;
+  line-height: 1.35; padding: 6px 18px; word-break: break-word;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 200, 80, 0.35);
+}
+.result-card.fail .result-joke { color: #ffd0d0; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 90, 90, 0.32); }
+.result-joke-sub { text-align: center; font-size: 26px; font-weight: 700; color: #ffd45c; line-height: 1.4; }
+.result-card.fail .result-joke-sub { color: #ffb3b3; }
 
 .reward-box {
   background: rgba(10, 18, 42, 0.85);
