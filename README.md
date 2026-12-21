@@ -22,7 +22,7 @@
 | 无头逻辑测试 | `npm test`（`node tests/smoke.cjs`，**1785 条断言**） |
 | 桌面界面 / 截图验证 | `npm run shot`（Electron 离屏 1500×1000，**113 项**，输出到 `docs/shots/`） |
 | 手机触屏 + PWA 验证 | `npm run test:mobile`（390×844 离屏窗口，**86 项**，含 SW 离线重载） |
-| 线上地址实测 | `npm run test:online`（打开线上地址，**24 项**：版本 2.4.0、限时表 / 自动矿区 / 74 条文案 / 9 chip / AI升级+手动升级双按钮 / 出发采矿 168px / 部件弹窗 / 补给站卡 / SW 缓存 `lunar-v2-cache-12` / 线上 main.js 与本地一致 / 断网重载，重拍 `16_github_pages_online.png`） |
+| 线上地址实测 | `npm run test:online`（打开线上地址，**25 项**：版本 2.4.0、限时表 / 自动矿区 / 74 条文案 / 9 chip / AI升级+手动升级双按钮 / 出发采矿 168px / 部件弹窗 / 补给站卡 / SW 缓存 `lunar-v2-cache-12` / 线上 main.js 与本地一致 / 断网重载，重拍 `16_github_pages_online.png`） |
 | 重新打包 exe | `node tools/pack.cjs dist_v2.4.0`（不传参数默认输出到 `dist/`） |
 | 发布到 GitHub Pages | `pwsh -NoProfile -File tools\deploy_ghpages.ps1`（同步 `app/` + 41 张截图 + README 到 `gravgo/lunar-mining` main；git push 不通时自动走 `tools/deploy_ghpages_api.cjs` REST 兜底） |
 
@@ -104,7 +104,7 @@
 | `node tests/smoke.cjs` | **ALL PASSED · 断言 1785 条 / 1785 通过** |
 | `electron tests/shot.cjs` | **113 项通过 / 0 失败**（v2.4.3：船坞重排 / 性能胶囊在左侧飞船列 / AI 双按钮 / 手动升级 6 部件弹窗 / 出发采矿 168px 不被遮挡 / 放大版改名弹窗 / 首航礼 / 分享卡 / 大倒计时 / 五星结算 / 补给站 / 陨石 / 失败维修费 / 存档重载 / 纯玩法模式），控制台 0 报错 |
 | `electron tests/mobile.cjs` | **86 项通过 / 0 失败**（390×844：窄屏布局、AI 双按钮并排、性能胶囊在飞船列、出发采矿完整可见、手动升级弹窗、触控尺寸、触屏三键、3★ 结算、排行榜、分享弹窗、刷新存档、cache-12 / 22 条离线重载），控制台 0 报错 |
-| `electron tests/online.cjs` | **24 项通过 / 0 失败**（线上 v2.4.0、限时表、自动矿区、74 条文案、SW `lunar-v2-cache-12`、AI 双按钮 / 手动升级弹窗 / 出发采矿 168px、线上 main.js 与本地一致、断网重载） |
+| `electron tests/online.cjs` | **25 项通过 / 0 失败**（线上 v2.4.0、限时表、自动矿区、74 条文案、SW `lunar-v2-cache-12`、AI 双按钮 / 手动升级弹窗 / 出发采矿 168px、线上 main.js 与本地一致、断网重载） |
 | exe 启动实测 | `dist_v2.4.0\...\登陆月球.exe` 启动 9 秒未退出、响应正常、标题「登陆月球 · 月面采矿养成」、无 `load-error.log` |
 
 ## 工程结构
@@ -137,7 +137,7 @@
 ├─ tests/smoke.cjs        # 无头逻辑测试（1785 条断言）
 ├─ tests/shot.cjs         # 桌面离屏渲染验证（113 项 + 桌面截图）
 ├─ tests/mobile.cjs       # 手机触屏 + PWA 验证（86 项 + 手机截图）
-├─ tests/online.cjs       # 线上地址实测（24 项 + 16_github_pages_online.png）
+├─ tests/online.cjs       # 线上地址实测（25 项 + 16_github_pages_online.png）
 ├─ tools/pack.cjs         # Windows 打包脚本
 ├─ tools/serve.cjs        # 本地静态服务器（0.0.0.0:8080）
 ├─ tools/sync-config.cjs  # config/game.json → app/src/config.js
