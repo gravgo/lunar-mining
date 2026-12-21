@@ -28,10 +28,9 @@
   var SEEN_TIER_KEY = "lunar_mining_seen_tier_v1";
   var AI_AUTO_KEY = (cfg.aiUpgrade && cfg.aiUpgrade.autoKey) || "lunar_mining_ai_auto_v1";
   (function loadPrefs() {
-    try {
-      var raw = storage ? storage.getItem(PARTS_PREF_KEY) : null;
-      if (raw) { var p = JSON.parse(raw); ui.partsOpen = !!(p && p.open); }
-    } catch (e) { /* ignore */ }
+    // 手动升级部件：每次进入都默认收起（不再从本地偏好恢复“展开”，避免老用户一进来就是展开态）
+    try { if (storage) storage.removeItem(PARTS_PREF_KEY); } catch (e) { /* ignore */ }
+    ui.partsOpen = false;
     try {
       var rawAi = storage ? storage.getItem(AI_AUTO_KEY) : null;
       if (rawAi) { var a = JSON.parse(rawAi); ui.aiAuto = !!(a && a.on); ui.aiNeverAsk = !!(a && a.neverAsk); }
@@ -377,7 +376,7 @@
   function showScreen(name) {
     SCREENS.forEach(function (n) { var el = $("screen-" + n); if (el) el.classList.toggle("hidden", n !== name); });
     ui.screen = name;
-    if (name === "hangar") { renderHangar(); onHangarEnter(); }
+    if (name === "hangar") { ui.partsOpen = false; renderHangar(); onHangarEnter(); }
     else if (name === "result") { if (game.result) renderResult(game.result); }
     else if (name === "rank") renderRank();
   }
