@@ -31,6 +31,17 @@
     return (cfg.shipLevels && cfg.shipLevels.names) || DEFAULT_NAMES;
   }
   function clampTier(t) { t = Math.floor(Number(t) || 1); return Math.max(1, Math.min(9, t)); }
+
+  // PNG 内联精灵样板（Lv.7 聚变原型舱）：box 为图框在 viewBox 坐标中的位置，锚点与 flightBox 一致 (110,279)
+  // 飞行精灵 SVG 作为 Image 光栅化时禁止外部图片引用，PNG 以 base64 data URI 存于 ShipImgData（见 shipImgData.js）
+  var RASTER_SHIPS = {
+    7: { box: { x: -3.9, y: 26.3, w: 228.1, h: 292.4 } }
+  };
+  function isRasterTier(t) { return Object.prototype.hasOwnProperty.call(RASTER_SHIPS, clampTier(t)); }
+  function rasterData(t) {
+    var d = root.Lunar && root.Lunar.ShipImgData;
+    return d ? (d[clampTier(t)] || "") : "";
+  }
   function tierOf(score, cfg) {
     var th = thresholdsOf(cfg), s = Number(score) || 0, tier = 1;
     for (var i = 0; i < th.length; i++) if (s >= th[i]) tier = i + 1;
@@ -318,6 +329,25 @@
   // v2.4.7：飞行精灵画布（四周留 8~16 余量，避免翼板 / 天线 / 星尘贴边裁切；anchorX/anchorY = 脚垫底边中点）
   var FLIGHT_BOX = { x: -16, y: -12, w: 252, h: 322, anchorX: 110, anchorY: 279 };
 
+  // v3.0.1 飞行 / 着陆分级加高：从 Lv.2 起每级高度 +30%（线性：Lv.1=1.0×、Lv.2=1.3× … Lv.9=3.4×），提高每一级识别度。
+  // 渲染层以脚垫触地面为锚向上拉伸（宽度与物理判定不变）；Lv.1 船顶墨线相对物理中心 p.y 为 -172，
+  // 每 1.0× 高度 = 216px（1× 本地 108 × SHIP_SCALE 2）→ 船顶 = p.y − (216·hF − 44)。
+  // 顶部软墙（p.y 下限）= 242 + (216·hF − 44) = 198 + 216·hF：无论多高，船顶始终停在 y=242（HUD 下方）；Lv.1 时为 414，与旧版一致。
+  var FLIGHT_HEIGHT_STEP = 0.30, FLIGHT_BASE_PX = 216, FLIGHT_BASE_WALL = 198;
+  function heightScale(tier) { return +(1 + FLIGHT_HEIGHT_STEP * (clampTier(tier) - 1)).toFixed(4); }
+  function flightTopWall(tier) { return FLIGHT_BASE_WALL + FLIGHT_BASE_PX * heightScale(tier); }
+
+  // PNG 内联精灵分支：输出自带 <image> 的极简 SVG（data URI 自包含，可被 Image 光栅化）
+  function rasterSvg(tier, opts, vb, w, h) {
+    var meta = RASTER_SHIPS[tier], b = meta.box, src = rasterData(tier);
+    var flight = !!opts.flight, big = !!opts.big;
+    var cls = "ship-svg ship-svg-t" + tier + (flight ? " ship-svg-flight" : "") + (big ? " ship-svg-big" : "");
+    var s = '<svg viewBox="' + vb + '" width="' + w + '" height="' + h + '" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true" class="' + cls + '">';
+    s += '<circle cx="110" cy="130" r="108" fill="#5ff3ff" opacity="0.16"/>';
+    if (src) s += '<image x="' + b.x + '" y="' + b.y + '" width="' + b.w + '" height="' + b.h + '" preserveAspectRatio="xMidYMid meet" href="' + src + '" xlink:href="' + src + '"/>';
+    return s + "</svg>";
+  }
+
   // 生成某档外观的 SVG（船坞/首航礼/分享卡：viewBox 220×300；opts.flight=true：用 FLIGHT_BOX 并去掉静态火焰、强制静态）
   function svg(tier, opts) {
     opts = opts || {};
@@ -329,6 +359,7 @@
     var w = opts.width || 300, h = opts.height || 410;
     var p = "r" + (tier >= 6 ? "k" : "s") + tier + "_";
     var vb = flight ? (FLIGHT_BOX.x + " " + FLIGHT_BOX.y + " " + FLIGHT_BOX.w + " " + FLIGHT_BOX.h) : "0 0 220 300";
+    if (RASTER_SHIPS[tier]) return rasterSvg(tier, opts, vb, w, h);
     var s = '<svg viewBox="' + vb + '" width="' + w + '" height="' + h + '" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="ship-svg ship-svg-t' + tier + (flight ? " ship-svg-flight" : "") + (big ? " ship-svg-big" : "") + '">' + defs(tier, anim);
     s += '<circle cx="110" cy="130" r="108" fill="url(#rkGlow)" opacity="' + (tier >= 9 ? "0.82" : "0.56") + '"/>';
     if (tier >= 9) s += divineBase(tier, anim);
@@ -347,7 +378,7 @@
     return s + "</svg>";
   }
 
-  var ShipArt = { thresholds: DEFAULT_THRESHOLDS, names: DEFAULT_NAMES, levels: LEVELS, tierOf: tierOf, info: info, svg: svg, flightBox: FLIGHT_BOX };
+  var ShipArt = { thresholds: DEFAULT_THRESHOLDS, names: DEFAULT_NAMES, levels: LEVELS, tierOf: tierOf, info: info, svg: svg, flightBox: FLIGHT_BOX, isRasterTier: isRasterTier, heightScale: heightScale, flightTopWall: flightTopWall, HEIGHT_STEP: FLIGHT_HEIGHT_STEP };
 
   root.Lunar = root.Lunar || {};
   root.Lunar.ShipArt = ShipArt;

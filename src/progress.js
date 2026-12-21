@@ -38,11 +38,30 @@
       lastZone: aid,
       shipName: "",
       supply: this._supplyDefaults(),
-      shareStats: { shares: 0, boxes: 0 }
+      shareStats: { shares: 0, boxes: 0 },
+      failLog: [] // v3.0.1：最近失败记录（最多 12 条，供 AI 检测按失误原因对症推荐）
     };
   };
 
   function clampInt(v, a, b) { v = Math.floor(Number(v) || 0); return Math.max(a, Math.min(b, v)); }
+
+  // v3.0.1：结算失败原因文本 → 失误代码（与 aiAdvisor.js 的 failCodesFromReasons 保持一致）
+  var FAIL_LOG_MAX = 12;
+  var FAIL_CODE_SET = { vy: 1, vx: 1, off: 1, crash: 1, meteor: 1, timeout: 1 };
+  function failCodesFromReasons(reasons) {
+    var out = [];
+    (reasons || []).forEach(function (r) {
+      var s = String(r || ""), c = "";
+      if (s.indexOf("垂直速度过大") >= 0) c = "vy";
+      else if (s.indexOf("水平速度过大") >= 0) c = "vx";
+      else if (s.indexOf("陨石击中") >= 0) c = "meteor";
+      else if (s.indexOf("任务超时") >= 0) c = "timeout";
+      else if (s.indexOf("偏离") >= 0) c = "off";
+      else if (s.indexOf("陨石坑") >= 0 || s.indexOf("山头") >= 0 || s.indexOf("矿石堆") >= 0) c = "crash";
+      if (c && out.indexOf(c) < 0) out.push(c);
+    });
+    return out;
+  }
 
   // 容错：把外部存档整理成合法结构（等级钳位 1..maxLevel，未知矿区剔除，新字段补默认值）
   Progress.prototype._sanitize = function (raw) {
@@ -90,6 +109,22 @@
     if (raw.shareStats && typeof raw.shareStats === "object") {
       if (typeof raw.shareStats.shares === "number" && isFinite(raw.shareStats.shares)) out.shareStats.shares = Math.max(0, Math.floor(raw.shareStats.shares));
       if (typeof raw.shareStats.boxes === "number" && isFinite(raw.shareStats.boxes)) out.shareStats.boxes = Math.max(0, Math.floor(raw.shareStats.boxes));
+    }
+    // v3.0.1 失败记录：只保留合法失误代码、合法矿区，最多 FAIL_LOG_MAX 条（旧的坏数据直接丢弃）
+    if (raw.failLog && typeof raw.failLog === "object" && raw.failLog.length) {
+      var fl = [];
+      for (var fi = 0; fi < raw.failLog.length; fi++) {
+        var e = raw.failLog[fi];
+        if (!e || !e.codes || typeof e.codes !== "object" || !e.codes.length) continue;
+        var cc = [];
+        for (var ci = 0; ci < e.codes.length && cc.length < 4; ci++) {
+          var code = String(e.codes[ci] || "");
+          if (FAIL_CODE_SET[code] && cc.indexOf(code) < 0) cc.push(code);
+        }
+        if (!cc.length) continue;
+        fl.push({ codes: cc, z: (e.z && cfg.zones && cfg.zones[e.z]) ? e.z : "", t: clampInt(e.t, 1, 9) });
+      }
+      out.failLog = fl.slice(-FAIL_LOG_MAX);
     }
     return out;
   };
@@ -374,6 +409,13 @@
         success: false, ore: 0, firstClear: false, firstClearBonus: 0, parts: 0, mult: 0, drillPct: 0,
         repairCost: cost, repairPaid: paid, couponUsed: couponUsed, totalOre: 0, totalParts: 0
       };
+      // v3.0.1：记下本局失误原因（AI 检测据此对症推荐部件）
+      var fc = failCodesFromReasons(result.reasons);
+      if (fc.length) {
+        if (!this.state.failLog) this.state.failLog = [];
+        this.state.failLog.push({ codes: fc, z: result.zoneId || "", t: Math.max(1, Math.min(9, result.shipTier || 1)) });
+        while (this.state.failLog.length > FAIL_LOG_MAX) this.state.failLog.shift();
+      }
     }
     this.state.runs += 1;
     result.rewards = rw;

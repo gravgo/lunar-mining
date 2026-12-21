@@ -132,6 +132,10 @@
     var params = Object.assign({}, cfg.physics, stats, {
       gravity: gravity
     });
+    // v3.0.1 分级加高：飞船从 Lv.2 起每级加高 30% → 顶部软墙随等级抬高（Lv.1=414 → Lv.9=932.4），船顶始终留在 HUD 下方
+    var SA = root.Lunar && root.Lunar.ShipArt;
+    var topWall = (SA && typeof SA.flightTopWall === "function") ? SA.flightTopWall(tier) : (198 + 216 * (1 + 0.30 * (tier - 1)));
+    params.topWall = topWall;
     // v3.0 P0 节流两档：把脉冲档推力比例注入本局物理参数（开关关闭时 physics 不读该字段，等价满推）
     var gb = cfg.graybox || {}, th = gb.throttle || {};
     if (gb.enabled !== false && th.enabled !== false) {
@@ -145,9 +149,11 @@
     // v2.4.5：飞船视觉放大 2× 后横向半宽 92px，出生横漂 ±150 会让右翼钻到右侧「本局目标」面板（x≥746）底下；
     // 收窄到 ±100（x∈[440,640]，右翼最远 732）→ 出生时整艘船都在 HUD 空隙里；仍只抽 1 次 rng，随机序列不变
     var startX = cfg.physics.startX + (rng() * 2 - 1) * 100;
+    // v3.0.1：船越高出生点越高——出生 y 不低于顶部软墙（高等级时船顶恰在 y=242，低等级沿用矿区 startY 440~480）
+    var startY = Math.max(zone.startY != null ? zone.startY : 470, topWall);
     this.physics.reset({
       x: startX,
-      y: zone.startY != null ? zone.startY : 470,
+      y: startY,
       vx: startVx,
       fuelMax: params.fuelMax
     });

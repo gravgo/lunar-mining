@@ -59,22 +59,22 @@
                 </div>
               </div>
 
-              <!-- AI 升级助手：「AI升级」+「手动升级」并排双按钮 -->
+              <!-- AI 检测助手：「AI检测」+「手动升级」并排双按钮（v3.0.1：按最近失误原因对症加强对应部件） -->
               <div id="ai-card" class="ai-card v24">
                 <div class="ai-head">
                   <div class="ai-title-wrap">
                     <span class="ai-badge">AI</span>
                     <div>
-                      <div class="ai-title">AI 升级助手</div>
-                      <div class="ai-sub">离线规则引擎 · 免 Token · 按性价比自动升级</div>
+                      <div class="ai-title">AI 检测助手</div>
+                      <div class="ai-sub">离线规则引擎 · 免 Token · 看失误原因，对症加强部件</div>
                     </div>
                   </div>
                 </div>
-                <div class="ai-status" id="ai-status">点「AI升级」一键自动升，或点「手动升级」自己挑部件</div>
+                <div class="ai-status" id="ai-status">点「AI检测」分析最近失误并加强对应部件，或点「手动升级」自己挑</div>
                 <div class="ai-btn-row">
                   <button id="btn-ai-auto" class="ai-act-btn ai-act-ai" type="button" aria-pressed="false">
                     <span class="aab-ico" aria-hidden="true">🤖</span>
-                    <span class="aab-txt"><b id="btn-ai-auto-label">AI升级</b><small id="btn-ai-auto-sub">全自动 · 性价比优先</small></span>
+                    <span class="aab-txt"><b id="btn-ai-auto-label">AI检测</b><small id="btn-ai-auto-sub">看失误 · 对症加强</small></span>
                   </button>
                   <button id="btn-manual-upgrade" class="ai-act-btn ai-act-manual" type="button" aria-haspopup="dialog" aria-controls="modal-parts">
                     <span class="aab-ico" aria-hidden="true">🛠</span>
@@ -315,18 +315,7 @@
             </div>
           </div>
 
-          <!-- ============ AI 首次开启确认 ============ -->
-          <div id="modal-ai-confirm" class="modal hidden">
-            <div class="confirm-modal">
-              <div class="confirm-title">🤖 开启 AI 自动升级？</div>
-              <div class="confirm-text">开启后，每次回到船坞都会按性价比自动花矿石 / 月核零件升级部件，直到买不起或全部满级；不会偷偷扣资源（与手动升级同一条通路），随时再点一次「AI升级」即可停用。</div>
-              <label class="confirm-check"><input id="ai-confirm-never" type="checkbox" /> 以后不再提示</label>
-              <div class="confirm-actions">
-                <button id="btn-ai-confirm-ok" class="btn primary" type="button">开启</button>
-                <button id="btn-ai-confirm-cancel" class="btn ghost" type="button">取消</button>
-              </div>
-            </div>
-          </div>
+          <!-- ============ AI 首次开启确认（v3.0.1 已移除：「AI升级」自动开关改为「AI检测」） ============ -->
 
         </div>
       </div>
@@ -396,6 +385,7 @@
           · v2.4.8 动态太空背景（空间站看地球）：飞行 / 着陆画面背景为程序化动画星空——斜贯天际的银河带、三层视差缓慢漂移的星空、周期流星；一颗缓慢自转的地球（约 220 秒一圈，海陆轮廓 / 极冠 / 流动云层 / 晨昏线 / 夜面城市灯光 / 大气蓝边）；前景是空间站桁架、太阳能翼与闪烁信标，像从空间站舷窗望向地球。离线可用、不加载视频或网络图片；开启系统「减少动态效果」时定格为静态画面。<br/>
           · v2.4.9 太空背景可选（空间站看地球 / 深空星海）：船坞底栏新增「🌌 太空背景」按钮，内置两款动态太空主题，弹窗内有实时预览卡片，点一下立即切换并自动记住，飞行 / 着陆画面生效。默认「空间站看地球」（见上）；新增「深空星海」——星际巡航视角：紫青双色星云、斜穿天际的银河带、三层带拖尾的视差星流与周期流星，远处螺旋星系缓缓旋转、琥珀色环状行星悬浮，彗星每 96 秒拖着长尾横穿天空。两款主题都离线可用、不加载视频或网络图片。<br/>
           · v3.0 玩法灰盒（节流两档 / 多平台 / 过程高光）：① 主推分两档——轻点为脉冲档（推力 / 油耗减半，近月点推控速），长按 180ms 升满推档（下坠救命）；② 一局生成三块着陆台——标准台（收益 ×1）、高产台（窄台 ×1.4）、缓冲台（宽台 ×0.8），可在接口层切换目标平台，星级偏差按所选平台算；③ 结算单列「本局高光」：💨 擦肩、🎯 准星（近月对准中心持续 0.4s）、⛽ 省油、⚡ 快落（限时 80% 内）、✨ 无伤。全部挂灰度开关，关闭后回到 v2.4.0 行为。<br/>
+          · v3.0.1 AI 检测助手 &amp; 分级加高飞船：①「AI升级」自动开关改为「AI检测」——记录最近 12 次失败原因，点「AI检测」即诊断失误主因并对症加强对应部件：垂直速度过大→起落架、水平速度过大→稳定器、偏离着陆区 / 撞上地形 / 被陨石击中→侧推喷口、任务超时→引擎；暂无失误记录时按性价比兜底；资源不足只给建议不扣资源；失败结算卡也会给出「AI 检测：主因 → 建议加强部件」。② 飞行 / 着陆中的飞船从 Lv.2 起每升 1 级加高 30%（Lv.1 为 1.0×，Lv.9 为 3.4×），以脚垫为锚点向上拉高、宽度与着陆判定不变；顶部软墙与出生高度随等级同步抬高，船顶始终留在 HUD 下方；护盾 / 稳姿环 / 火焰 / 喷口 / 动效随船身自适应。<br/>
           · v2.4 外观与首航礼：每次升档弹全屏「新舰首航礼」（飞船占屏约 70%、性能对比条、分享新舰），同档只自动弹一次；Lv.5 起可自定义舰名（1–8 字，随机起名）。<br/>
           · v2.4 五星评价：5★ 垂速≤28 / 横速≤18 / 偏差≤20% 半宽 / 余油≥15L →「月神级完美着陆」；4★ 40/26/35% 且余油≥12L；3★ 55/36/52%；2★ 72/48/70%；1★ 成功即可；奖励倍率 1.0/1.2/1.45/1.75/2.2，4★ +1 零件、5★ +2 零件。<br/>
           · v2.4 分享与月面补给站：分享卡本地 Canvas 生成（3:4 / 9:16，四种模板），支持系统分享的手机一键微信/朋友圈/QQ；微信/抖音/微博/QQ 内置或电脑则保存图片 + 复制文案（预设 70+ 条，接口预留 AI）。分享成功送达 1 箱补给舱（不限次数、不计分）：矿石 2–8+补给站等级、20% 免修券、10% 零件、18% 纪念章（9 枚图鉴，重复折 3 矿石，集齐 9 枚领月神礼包并切下一主题）；里程 5/15/30/60 升 Lv.2–5。
@@ -414,6 +404,7 @@
   <script src="src/physics.js"></script>
   <script src="src/progress.js"></script>
   <script src="src/meteor.js"></script>
+  <script src="src/shipImgData.js"></script>
   <script src="src/shipArt.js"></script>
   <script src="src/shareCopy.js"></script>
   <script src="src/shareCard.js"></script>

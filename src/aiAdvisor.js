@@ -1,5 +1,6 @@
-// 登陆月球 v2.4 · 离线 AI 升级助手（规则引擎，极简：一枚大开关，按性价比自动升级）
-// 绝不偷偷扣资源：只调用 progress.upgrade()（与手动点击完全同一条通路），一次批量升级合并成一张「升级战报」
+// 登陆月球 v3.0.1 · 离线 AI 检测助手（规则引擎：读取最近失败记录 → 诊断失误主因 → 对症加强对应部件）
+// 绝不偷偷扣资源：只调用 progress.upgrade()（与手动点击完全同一条通路）；旧的「按性价比自动升级」保留为无失误记录时的兜底推荐
+// 失误原因 → 部件：垂直速度过大→起落架 / 水平速度过大→稳定器 / 偏离着陆区·撞上地形·被陨石击中→侧推喷口 / 任务超时→引擎
 (function (root) {
   "use strict";
 
@@ -193,24 +194,182 @@
     };
   }
 
-  // 状态行文案：本次自动升级 / 下一件还差 X / 全部满级
+  // ============================================================
+  // v3.0.1 AI 检测：按失误原因对症加强
+  // ============================================================
+  var FAIL_LOG_MAX = 12;   // 只参考最近 12 次失败（与 progress.js 一致）
+  var FAIL_PRIORITY = ["vy", "vx", "off", "crash", "meteor", "timeout"]; // 同票时的优先级
+  var FAIL_META = {
+    vy:      { label: "垂直速度过大", part: "gear",       why: "起落架提高安全垂速并增强近月精控，落地更柔" },
+    vx:      { label: "水平速度过大", part: "stabilizer", why: "稳定器自动刹停更快，落地前把横移稳稳刹住" },
+    off:     { label: "偏离着陆区",   part: "rcs",        why: "侧推喷口平移加速更快，更容易对正着陆区" },
+    crash:   { label: "撞上地形",     part: "rcs",        why: "侧推喷口平移加速更快，及时横移避开山头与陨石坑" },
+    meteor:  { label: "被陨石击中",   part: "rcs",        why: "侧推喷口横移更快，看到陨石预警能迅速让开" },
+    timeout: { label: "任务超时",     part: "engine",     why: "引擎更高效（推力 +10%、油耗仅 +5%），减速落地更利落" }
+  };
+  // 结算失败原因文本 → 失误代码（与 progress.js 的 failCodesFromReasons 保持一致）
+  function failCodesFromReasons(reasons) {
+    var out = [];
+    (reasons || []).forEach(function (r) {
+      var s = String(r || ""), c = "";
+      if (s.indexOf("垂直速度过大") >= 0) c = "vy";
+      else if (s.indexOf("水平速度过大") >= 0) c = "vx";
+      else if (s.indexOf("陨石击中") >= 0) c = "meteor";
+      else if (s.indexOf("任务超时") >= 0) c = "timeout";
+      else if (s.indexOf("偏离") >= 0) c = "off";
+      else if (s.indexOf("陨石坑") >= 0 || s.indexOf("山头") >= 0 || s.indexOf("矿石堆") >= 0) c = "crash";
+      if (c && out.indexOf(c) < 0) out.push(c);
+    });
+    return out;
+  }
+
+  function partNameOf(cfg, id) { return (cfg.parts && cfg.parts[id] && cfg.parts[id].name) || id; }
+  function partPickOf(cfg, view, id) {
+    var lv = partLv(view.levels, id), cost = costAt(cfg, id, lv);
+    if (!cost) return null;
+    var gap = { ore: Math.max(0, cost.ore - view.ore), parts: Math.max(0, cost.parts - view.parts) };
+    return {
+      id: id, name: partNameOf(cfg, id), level: lv, nextLevel: lv + 1, cost: cost,
+      canAfford: gap.ore === 0 && gap.parts === 0, gap: gap, maxed: false
+    };
+  }
+
+  // 诊断：统计最近失败记录里每类失误出现次数 → 排名 → 找到仍可升级的「对症部件」
+  // 无失败记录 / 对症部件已全部满级 → fallback=true，按性价比推荐兜底
+  function diagnose(cfg, progress) {
+    var st = (progress && progress.state) || {};
+    var log = (st.failLog && st.failLog.length) ? st.failLog : [];
+    var view = viewOf(progress);
+    var tally = {}, total = 0, i, j;
+    for (i = 0; i < log.length; i++) {
+      var codes = (log[i] && log[i].codes) || [];
+      if (!codes.length) continue;
+      total += 1;
+      for (j = 0; j < codes.length; j++) { var c = codes[j]; if (FAIL_META[c]) tally[c] = (tally[c] || 0) + 1; }
+    }
+    var ranked = [];
+    for (i = 0; i < FAIL_PRIORITY.length; i++) {
+      var code = FAIL_PRIORITY[i];
+      if (tally[code] > 0) {
+        ranked.push({
+          code: code, label: FAIL_META[code].label, count: tally[code], share: tally[code] / Math.max(1, total),
+          part: FAIL_META[code].part, partName: partNameOf(cfg, FAIL_META[code].part), why: FAIL_META[code].why
+        });
+      }
+    }
+    ranked.sort(function (a, b) {
+      if (b.count !== a.count) return b.count - a.count;
+      return FAIL_PRIORITY.indexOf(a.code) - FAIL_PRIORITY.indexOf(b.code);
+    });
+    var order = orderOf(cfg), allMaxed = true;
+    for (i = 0; i < order.length; i++) { if (partPickOf(cfg, view, order[i])) { allMaxed = false; break; } }
+    var cause = null, target = null, fallback = false, fallbackReason = "";
+    for (i = 0; i < ranked.length; i++) {
+      var p = partPickOf(cfg, view, ranked[i].part);
+      if (p) { cause = ranked[i]; target = p; break; }
+    }
+    if (!target && !allMaxed) {
+      fallback = true;
+      fallbackReason = ranked.length ? "causes_maxed" : "no_history";
+      var rec = core(cfg, view, 0);
+      if (rec.pick) {
+        target = {
+          id: rec.pick.id, name: rec.pick.name, level: rec.pick.level, nextLevel: rec.pick.nextLevel,
+          cost: rec.pick.cost, canAfford: rec.pick.canAfford, gap: rec.gap, maxed: false
+        };
+      }
+    }
+    var score = scoreOf(cfg, view.levels), tier = tierOfScore(cfg, score);
+    return {
+      hasHistory: total > 0, sample: total, ranked: ranked,
+      top: ranked.length ? ranked[0] : null,
+      cause: cause ? { code: cause.code, label: cause.label, count: cause.count, share: cause.share, part: cause.part, partName: cause.partName, why: cause.why } : null,
+      target: target, fallback: fallback, fallbackReason: fallbackReason, allMaxed: allMaxed,
+      score: score, tier: tier, zoneId: tierToZone(cfg, tier)
+    };
+  }
+
+  // 一键「AI 检测」：诊断 → 对准对症部件连续加强（每次重算花费，直到买不起 / 该部件满级 / 8 次上限）
+  function detectAndUpgrade(cfg, progress, maxSteps) {
+    var diag = diagnose(cfg, progress);
+    if (diag.allMaxed || !diag.target) return { ok: false, code: "max_level", count: 0, diag: diag, cause: diag.cause, sample: diag.sample };
+    var target = diag.target;
+    if (!target.canAfford) {
+      return {
+        ok: false, code: target.gap.ore > 0 ? "not_enough_ore" : "not_enough_parts",
+        gap: target.gap, pick: target, count: 0, diag: diag, cause: diag.cause, top: diag.top, sample: diag.sample,
+        fallback: diag.fallback, fallbackReason: diag.fallbackReason
+      };
+    }
+    var maxN = Math.max(1, Math.min(maxSteps || 8, 8));
+    var tierBefore = progress.shipTier(), scoreBefore = progress.score();
+    var steps = [], totalOre = 0, totalParts = 0, id = target.id, name = target.name;
+    for (var i = 0; i < maxN; i++) {
+      var lv = progress.partLevel(id), cost = costAt(cfg, id, lv);
+      if (!cost) break;
+      if (progress.state.ore < cost.ore || progress.state.parts < cost.parts) break;
+      var r = progress.upgrade(id);
+      if (!r.ok) break;
+      steps.push({ id: id, name: name, from: lv, to: r.level, cost: r.cost });
+      totalOre += r.cost.ore; totalParts += r.cost.parts;
+    }
+    if (!steps.length) return { ok: false, code: "not_enough_ore", gap: target.gap, pick: target, count: 0, diag: diag, cause: diag.cause, sample: diag.sample };
+    var first = steps[0], last = steps[steps.length - 1];
+    var diagAfter = diagnose(cfg, progress);
+    return {
+      ok: true, count: steps.length, steps: steps,
+      id: id, name: name, from: first.from, to: last.to,
+      totalOre: totalOre, totalParts: totalParts,
+      score: progress.score(), scoreBefore: scoreBefore,
+      tierBefore: tierBefore, tierAfter: progress.shipTier(),
+      cause: diag.cause, top: diag.top, sample: diag.sample,
+      fallback: diag.fallback, fallbackReason: diag.fallbackReason,
+      allMaxed: diagAfter.allMaxed,
+      next: (!diagAfter.allMaxed && diagAfter.target) ? { id: diagAfter.target.id, name: diagAfter.target.name, cost: diagAfter.target.cost, gap: diagAfter.target.gap, canAfford: diagAfter.target.canAfford } : null
+    };
+  }
+
+  function gapText(gap) {
+    var g = [];
+    if (gap && gap.ore > 0) g.push(gap.ore + " 矿石");
+    if (gap && gap.parts > 0) g.push(gap.parts + " 零件");
+    return g.join(" + ") || "一点资源";
+  }
+
+  // 状态行文案（船坞 AI 卡片）：本次检测战报 / 检测到的失误主因与对症部件 / 暂无记录按性价比 / 全部满级
   function statusLine(cfg, progress, lastReport) {
-    var rec = recommend(cfg, progress, 0, 0);
-    if (rec.allMaxed) return "全部部件已满级 · 月神号完工";
-    if (lastReport && lastReport.count > 0) {
-      var line = "本次自动升级 " + lastReport.count + " 次";
-      if (lastReport.tierAfter > lastReport.tierBefore) line += " · 外观升到 Lv." + lastReport.tierAfter + "！";
-      else if (lastReport.score) line += " · 评分升到 " + lastReport.score + "/" + maxScoreOf(cfg);
+    var diag = diagnose(cfg, progress);
+    if (diag.allMaxed) return "全部部件已满级 · 月神号完工";
+    if (lastReport && lastReport.count > 0 && lastReport.name) {
+      var line = "AI检测：";
+      if (lastReport.cause) line += lastReport.cause.label + "×" + lastReport.cause.count + " → ";
+      line += lastReport.name + " Lv." + lastReport.from + "→Lv." + lastReport.to;
+      if (lastReport.tierAfter > lastReport.tierBefore) line += " · 外观升级！";
       return line;
     }
-    if (rec.pick && !rec.affordable) {
-      var g = [];
-      if (rec.gap.ore > 0) g.push(rec.gap.ore + " 矿石");
-      if (rec.gap.parts > 0) g.push(rec.gap.parts + " 零件");
-      return "下一件：" + rec.pick.name + " Lv." + rec.pick.nextLevel + "，还差 " + (g.join(" + ") || "一点资源");
+    var t = diag.target;
+    if (diag.cause && t) {
+      var head = "近" + diag.sample + "次失败 " + diag.cause.count + " 次「" + diag.cause.label + "」· ";
+      if (t.canAfford) return head + "对症加强 " + t.name + " Lv." + t.nextLevel;
+      return head + t.name + " Lv." + t.nextLevel + " 还差 " + gapText(t.gap);
     }
-    if (rec.pick) return "已就绪：" + rec.pick.name + " Lv." + rec.pick.nextLevel + "，点「AI升级」自动升";
+    if (diag.hasHistory && diag.fallbackReason === "causes_maxed") {
+      if (t) return "对症部件已满级 · 按性价比加强 " + t.name + " Lv." + t.nextLevel;
+      return "全部部件已满级 · 月神号完工";
+    }
+    if (t) {
+      if (t.canAfford) return "暂无失误记录 · 按性价比加强 " + t.name + " Lv." + t.nextLevel;
+      return "暂无失误记录 · 下一件：" + t.name + " Lv." + t.nextLevel + "，还差 " + gapText(t.gap);
+    }
     return "全部部件已满级 · 月神号完工";
+  }
+
+  // 结算界面提示：本局主因 → 建议加强的部件（一句话）
+  function failHint(cfg, progress) {
+    var diag = diagnose(cfg, progress);
+    if (diag.cause && diag.target) return "主因「" + diag.cause.label + "」→ 建议加强「" + diag.target.name + "」（" + diag.cause.why + "）";
+    if (diag.cause && !diag.target) return "主因「" + diag.cause.label + "」→ 对症部件「" + diag.cause.partName + "」已满级";
+    return "";
   }
 
   var AiAdvisor = {
@@ -219,13 +378,19 @@
     applyBatch: applyBatch,
     autoUpgrade: applyBatch,
     statusLine: statusLine,
+    diagnose: diagnose,
+    detectAndUpgrade: detectAndUpgrade,
+    failCodesFromReasons: failCodesFromReasons,
+    failHint: failHint,
     _core: core,
     _costAt: costAt,
     _statsFor: statsFor,
     _benefitFor: benefitFor,
     _tierOfScore: tierOfScore,
     _tierToZone: tierToZone,
-    MAX_AUTO_STEPS: MAX_AUTO_STEPS
+    MAX_AUTO_STEPS: MAX_AUTO_STEPS,
+    FAIL_LOG_MAX: FAIL_LOG_MAX,
+    FAIL_META: FAIL_META
   };
 
   root.Lunar = root.Lunar || {};

@@ -1699,3 +1699,11 @@ html, body {
   #screen-hangar .hangar-sub-actions .btn { height: 132px !important; font-size: 34px !important; padding: 0 10px !important; border-radius: 26px !important; }
   #screen-hangar .hangar-sub-actions .btn.ghost { font-size: 32px !important; padding: 0 18px !important; }
 }
+
+/* ============ 9) v3.0.1：AI 检测助手（状态行单行防溢出） + 结算卡「AI 检测」提示 ============ */
+#ai-card .ai-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-ai-hint { margin-top: 12px; padding: 12px 16px; border-radius: 14px; background: rgba(127, 211, 255, .12); border: 1.5px solid rgba(127, 211, 255, .34); color: #d9f1ff; font-size: 24px; font-weight: 700; line-height: 1.45; text-align: left; }
+.res-ai-hint b { color: #8fe3ff; }
+@media (max-width: 820px) {
+  .res-ai-hint { font-size: 27px; padding: 14px 18px; }
+}

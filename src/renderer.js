@@ -34,10 +34,23 @@
   var CONFETTI_COLORS = ["#ffd45c", "#fff6d6", "#58e08a", "#7fd3ff", "#ffb347", "#ffffff"];
   // v2.4.5：飞行/着陆飞船视觉放大（只放大画面，不改物理判定尺寸 footHalfWidth / shipHalfHeight）
   var SHIP_SCALE = 2;
-  // 放大后飞船的视觉外沿（相对物理中心 p.y）：船顶约 -172（含天线），船底 +46（锚点 p.y+shipHalfHeight=44，脚垫仍贴地）
+  // 放大后飞船的视觉外沿（相对物理中心 p.y）：Lv.1 船顶约 -172（含天线），船底 +46（锚点 p.y+shipHalfHeight=44，脚垫仍贴地）
   // 飘在飞船上方/落在飞船上的提示文字用这两个常量避让，避免压住放大后的船身
   var SHIP_TOP_OFF = 172;
   var SHIP_LABEL_UP = SHIP_TOP_OFF + 24; // 196：贴着头顶上方 24px
+  // v3.0.1：从 Lv.2 起每级加高 30%（线性：Lv.1=1.0× … Lv.9=3.4×），提高每一级识别度。
+  // 1× 本地船身从脚垫线到船顶墨线高 108，经 SHIP_SCALE=2 放大后为 216/hF；船顶相对 p.y 的上移量 = 216*hF − shipHalfHeight(44)
+  var SHIP_BASE_H_PX = 216;
+  var SHIP_HEIGHT_STEP = 0.30;
+  function shipHeightScale(tier) {
+    var SA = root.Lunar && root.Lunar.ShipArt;
+    if (SA && typeof SA.heightScale === "function") return SA.heightScale(tier);
+    var t = Math.max(1, Math.min(9, Math.floor(Number(tier) || 1)));
+    return +(1 + SHIP_HEIGHT_STEP * (t - 1)).toFixed(4);
+  }
+  function shipTopOffAt(tier, anchorY) {
+    return SHIP_BASE_H_PX * shipHeightScale(tier) - (anchorY != null ? anchorY : 44);
+  }
 
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -497,16 +510,16 @@
         this.spawn(d.x + (Math.random() - 0.5) * (d.r || 30) * 2, d.y - 4, { color: "#8a867c", shape: "smoke", speed: 90, life: 0.9, gravity: -30, size: 16, drag: 1.6, angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.6 });
       }
     } else if (ev.type === "meteor_dodge") {
-      if (d.nearMiss) this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - SHIP_LABEL_UP, "擦肩而过！", C.cyan, 30);
+      if (d.nearMiss) this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - this._shipLabelUp(), "擦肩而过！", C.cyan, 30);
     } else if (ev.type === "like_fuel") {} else if (ev.type === "like_fuel") {
-      this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - SHIP_LABEL_UP, "点赞助力 燃料+" + (d.fuelDelta || ""), C.green, 28);
+      this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - this._shipLabelUp(), "点赞助力 燃料+" + (d.fuelDelta || ""), C.green, 28);
     } else if (ev.type === "window") {
       var sp2 = this._shipPos || { x: 540, y: 600 };
       if (d.comboReward > 0) {
-        this.floatText(sp2.x, sp2.y - (SHIP_LABEL_UP + 8), "全房合力 ×" + d.combo + " · 燃料 +" + d.comboReward, C.gold, 34);
+        this.floatText(sp2.x, sp2.y - (this._shipLabelUp() + 8), "全房合力 ×" + d.combo + " · 燃料 +" + d.comboReward, C.gold, 34);
         this.ring(sp2.x, sp2.y, { color: C.gold, r0: 24, r1: 210, life: 0.7, width: 5 });
       } else if (d.combo >= 3) {
-        this.floatText(sp2.x, sp2.y - SHIP_LABEL_UP, "全房合力 ×" + d.combo, C.gold, 28);
+        this.floatText(sp2.x, sp2.y - this._shipLabelUp(), "全房合力 ×" + d.combo, C.gold, 28);
       }
     }
   };
@@ -516,16 +529,16 @@
     var x = ship.x, y = ship.y, i, id = g.id || "";
     var cnt = d.count || 1;
     if (id === "star") {
-      this.floatText(x, y - SHIP_LABEL_UP, "小星星 · 燃料 +" + (g.amount || 6) * cnt, C.gold, 34);
+      this.floatText(x, y - this._shipLabelUp(), "小星星 · 燃料 +" + (g.amount || 6) * cnt, C.gold, 34);
       for (i = 0; i < 14; i++) this.spawn(x + (Math.random() - 0.5) * 110, y + (Math.random() - 0.5) * 110, { color: i % 2 ? "#fff1c9" : C.gold, shape: "star", speed: 150, life: 1.0, gravity: -30, size: 12, drag: 1.6 });
       this.ring(x, y, { color: C.gold, r0: 20, r1: 130, life: 0.55, width: 4 });
     } else if (id === "energy") {
-      this.floatText(x, y - SHIP_LABEL_UP, "能量棒 · 燃料 +" + (g.amount || 15) * cnt, C.green, 38);
+      this.floatText(x, y - this._shipLabelUp(), "能量棒 · 燃料 +" + (g.amount || 15) * cnt, C.green, 38);
       this.beams.push({ kind: "column", x: x, y: y, color: C.green, life: 0, maxLife: 0.75, w: 30 });
       for (i = 0; i < 26; i++) this.spawn(x + (Math.random() - 0.5) * 120, y + 30 + Math.random() * 60, { color: i % 3 === 0 ? "#eaffef" : C.green, speed: 260, life: 0.9, gravity: -420, angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.5, size: 6 });
       this.ring(x, y, { color: C.green, r0: 24, r1: 170, life: 0.6, width: 5 });
     } else if (id === "shield") {
-      this.floatText(x, y - SHIP_LABEL_UP, "能量护盾 +" + cnt, C.cyan, 38);
+      this.floatText(x, y - this._shipLabelUp(), "能量护盾 +" + cnt, C.cyan, 38);
       this.ring(x, y, { color: C.cyan, r0: 30, r1: 300, life: 1.0, width: 8 });
       this.ring(x, y, { color: "#bfe9ff", r0: 20, r1: 200, life: 0.7, width: 5 });
       for (i = 0; i < 26; i++) {
@@ -533,21 +546,21 @@
         this.spawn(x + Math.cos(a) * 70, y + Math.sin(a) * 70, { color: C.cyan, speed: 120, life: 0.9, gravity: 0, angle: a, size: 5 });
       }
     } else if (id === "robot") {
-      this.floatText(x, y - SHIP_LABEL_UP, "月球机器人 · 自动稳姿 " + (g.seconds || 6) * cnt + "s", C.cyan, 36);
+      this.floatText(x, y - this._shipLabelUp(), "月球机器人 · 自动稳姿 " + (g.seconds || 6) * cnt + "s", C.cyan, 36);
       this.ring(x, y, { color: C.cyan, r0: 30, r1: 240, life: 0.8, width: 6 });
       for (i = 0; i < 20; i++) {
         var a2 = Math.random() * Math.PI * 2;
         this.spawn(x + Math.cos(a2) * 80, y + Math.sin(a2) * 80, { color: "#9fe8ff", shape: "streak", speed: 200, life: 0.8, gravity: 0, angle: a2, size: 5 });
       }
     } else if (id === "reverse") {
-      this.floatText(x, y - (SHIP_LABEL_UP + 8), "超级反推!!", C.amber, 48);
+      this.floatText(x, y - (this._shipLabelUp() + 8), "超级反推!!", C.amber, 48);
       this.ring(x, y, { color: C.amber, r0: 20, r1: 420, life: 0.75, width: 12 });
       this.ring(x, y, { color: "#fff1c9", r0: 10, r1: 300, life: 0.55, width: 7 });
       for (i = 0; i < 46; i++) this.spawn(x + (Math.random() - 0.5) * 60, y + 40, { color: ["#ffd15c", "#ff7a1a", "#fff1c9"][i % 3], speed: 420, life: 1.0, gravity: 240, angle: Math.PI / 2 + (Math.random() - 0.5) * 1.0, size: 8 });
       this.flash = Math.max(this.flash, 0.28);
       this.shake = Math.max(this.shake, 0.45);
     } else if (id === "blessing") {
-      this.floatText(x, y - (SHIP_LABEL_UP + 8), "月球祝福!!", C.gold, 52);
+      this.floatText(x, y - (this._shipLabelUp() + 8), "月球祝福!!", C.gold, 52);
       this.ring(x, y, { color: C.gold, r0: 30, r1: 460, life: 1.1, width: 12 });
       this.ring(x, y, { color: "#fff1c9", r0: 20, r1: 330, life: 0.85, width: 8 });
       this.ring(x, y, { color: C.safe, r0: 10, r1: 220, life: 0.6, width: 5 });
@@ -556,7 +569,7 @@
       this.flash = Math.max(this.flash, 0.32);
       this.shake = Math.max(this.shake, 0.28);
     } else {
-      this.floatText(x, y - SHIP_LABEL_UP, g.name + " ×" + cnt, col, 36);
+      this.floatText(x, y - this._shipLabelUp(), g.name + " ×" + cnt, col, 36);
       for (i = 0; i < 22; i++) this.spawn(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 40, { color: col, speed: 260, life: 1.1, gravity: -40, size: 6 });
       this.ring(x, y, { color: col, r0: 30, r1: 260, life: 0.9, width: 7 });
     }
@@ -859,6 +872,11 @@
     return (SA && SA.flightBox) || SHIP_FLIGHT_FALLBACK_BOX;
   }
 
+  // v3.0.1：飘字高度跟随当前飞船等级（船越高，飘字越靠上，不会压在船身上）；未绘制过飞船时回退旧常量
+  Renderer.prototype._shipLabelUp = function () {
+    return (this._shipTopOff != null ? this._shipTopOff : SHIP_TOP_OFF) + 24;
+  };
+
   // 精灵 viewBox → 飞船本地坐标（与旧手绘同一坐标系；脚垫底边 viewBox y=279 对齐本地锚点 y=anchorY 物理触地面）
   Renderer.prototype._shipSpriteGeometry = function (anchorY) {
     var b = shipSpriteBox(), S = SHIP_SPRITE_S;
@@ -911,6 +929,9 @@
   Renderer.prototype._drawShipLiveFx = function (ctx, tier, t, g) {
     var tt = this.reducedMotion ? 0 : t;
     var S = g.S, lx = g.lx, ly = g.ly;
+    // PNG 内联级：旧 SVG 坐标动效（警示灯/灯带/粒子/雷达/星尘）暂不标定，先不叠加，避免错位
+    var SAf = root.Lunar && root.Lunar.ShipArt;
+    if (SAf && SAf.isRasterTier && SAf.isRasterTier(tier)) { ctx.save(); ctx.restore(); return; }
     ctx.save();
     // Lv.5+ 警示灯闪烁（机腹左红右黄）
     if (tier >= 5) {
@@ -1016,6 +1037,9 @@
   // 推进火焰（v2.4.7：按船坞 flameGradient 分档配色 + 贴合精灵喷口位置；Lv.4+ 双喷口）
   Renderer.prototype._drawShipThrust = function (ctx, tier, thrustPower, t, g) {
     if (thrustPower <= 0) return;
+    // PNG 内联级：焰效已烘焙在图内，不再叠加 Canvas 喷焰
+    var SAt = root.Lunar && root.Lunar.ShipArt;
+    if (SAt && SAt.isRasterTier && SAt.isRasterTier(tier)) return;
     var baseY = g ? g.ly(236) : 42;
     var cxList = g ? (tier >= 4 ? [g.lx(95), g.lx(125)] : [0]) : [0];
     var halfW = g ? (tier >= 4 ? 5.6 : 12) : 17;
@@ -1088,15 +1112,27 @@
   Renderer.prototype._drawShip = function (game) {
     var ctx = this.ctx, p = game.physics, f = p.flags, t = this.time;
     this._shipPos = { x: p.x, y: p.y };
+    var tier = (game.progress && game.progress.shipTier) ? game.progress.shipTier() : ((game.result && game.result.shipTier) || 1);
 
     // v2.4.5：飞船整体视觉放大 SHIP_SCALE（2×）。缩放锚点落在底部触地面（p.y + shipHalfHeight）：
-    // 脚垫放大后仍贴着着陆面不陷进地形；护盾圈 / 自动稳姿环 / 环绕机器人 / 光晕 / 火焰 / 皮肤精灵随同一矩阵等比放大。
+    // 脚垫放大后仍贴着着陆面不陷进地形；护盾圈 / 自动稳姿环 / 环绕机器人 / 光晕 / 火焰 / 皮肤精灵随同一矩阵放大。
+    // v3.0.1：从 Lv.2 起每级加高 30%（hF：Lv.1=1.0 → Lv.9=3.4）。在 2× 矩阵里以脚垫线（本地 y=anchorY）为锚再纵向拉伸 hF：
+    // 船身 / 火焰 / 喷口 / 灯带 / 护盾环 / 光晕全部随船拉高并保持对位；宽度、脚垫触地面与物理判定（footHalfWidth / shipHalfHeight）不变。
     var anchorY = (p.params && p.params.shipHalfHeight) || 44;
+    var hF = shipHeightScale(tier);
+    var topOff = shipTopOffAt(tier, anchorY); // 船顶墨线相对 p.y 的上移量：Lv.1=172、Lv.2=236.8 … Lv.9=690.4
+    this._shipTopOff = topOff;
+    this._shipHeightScale = hF;
     ctx.save();
     ctx.translate(p.x, p.y + anchorY); // 锚点：底部触地面
     ctx.rotate(p.tilt || 0);           // 仅视觉倾斜（±5°），物理姿态恒垂直
     ctx.scale(SHIP_SCALE, SHIP_SCALE);
     ctx.translate(0, -anchorY);        // 之后沿用原 1× 本地坐标书写，自动 2× 放大
+    if (hF !== 1) {
+      ctx.translate(0, anchorY);       // 以脚垫线为锚纵向拉伸：脚垫不动，船顶向上长高
+      ctx.scale(1, hF);
+      ctx.translate(0, -anchorY);
+    }
 
     // 护盾光圈
     if (game.shield > 0) {
@@ -1136,8 +1172,7 @@
       }
     }
 
-    var tier = (game.progress && game.progress.shipTier) ? game.progress.shipTier() : ((game.result && game.result.shipTier) || 1);
-    // v2.3：高级外观光晕（Lv.6 青光 / Lv.9 金白光环）；v2.4.7 半径调到 96，罩住新皮肤
+    // v2.3：高级外观光晕（Lv.6 青光 / Lv.9 金白光环）；v2.4.7 半径调到 96，罩住新皮肤（v3.0.1 随纵向拉伸自动变成罩住高船身的椭圆光晕）
     if (tier >= 6 && !this.reducedMotion) {
       var auraCol = tier >= 9 ? "255,233,160" : "127,230,255";
       var aura = ctx.createRadialGradient(0, -8, 18, 0, -8, 96);
@@ -1168,11 +1203,11 @@
     if (useSprite) {
       ctx.drawImage(sp.canvas, sg.dx, sg.dy, sg.dw, sg.dh);
       this._drawShipLiveFx(ctx, tier, t, sg);
-      // 供测试 / 自检读取：本次绘制的皮肤模式与档位
-      this._shipDrawInfo = { tier: tier, mode: "sprite", dx: sg.dx, dy: sg.dy, dw: sg.dw, dh: sg.dh, w: sp.canvas.width, h: sp.canvas.height };
+      // 供测试 / 自检读取：本次绘制的皮肤模式、档位与高度倍率（hF：1× 本地几何在 2× 基础上再纵向 ×hF）
+      this._shipDrawInfo = { tier: tier, mode: "sprite", dx: sg.dx, dy: sg.dy, dw: sg.dw, dh: sg.dh, w: sp.canvas.width, h: sp.canvas.height, hF: hF, topOff: topOff, anchorY: anchorY, scale: SHIP_SCALE };
     } else {
       this._drawShipLegacyBody(ctx, tier);
-      this._shipDrawInfo = { tier: tier, mode: "legacy", dx: 0, dy: 0, dw: 0, dh: 0, w: 0, h: 0 };
+      this._shipDrawInfo = { tier: tier, mode: "legacy", dx: 0, dy: 0, dw: 0, dh: 0, w: 0, h: 0, hF: hF, topOff: topOff, anchorY: anchorY, scale: SHIP_SCALE };
     }
 
     // 稳定器自动阻尼环（松开方向键后自动刹停横向漂移）
@@ -1183,7 +1218,7 @@
       ctx.beginPath(); ctx.arc(0, 0, 66, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
     }
-    ctx.restore(); // 结束飞船 2× 缩放矩阵（v2.4.5）
+    ctx.restore(); // 结束飞船 2× × 分级加高矩阵（v2.4.5 / v3.0.1）
 
     // 高度指示线（着陆区上方小标记）：从放大后的船底（精灵脚垫底边 p.y+44）下方 12px 起画，避免线头穿过起落架
     if (game.phase === "FLYING") {
@@ -1985,7 +2020,7 @@
       ctx.globalAlpha = 0.55 * k;
       for (var i = 0; i < 12; i++) {
         var sx = (i * 137 + step * 53) % 1080;
-        var sy = p.y - (SHIP_TOP_OFF + 8) - ((i * 91 + step * 47) % 520);
+        var sy = p.y - ((this._shipTopOff != null ? this._shipTopOff : SHIP_TOP_OFF) + 8) - ((i * 91 + step * 47) % 520);
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy + 36 + k * 50); ctx.stroke();
       }
       ctx.globalAlpha = 1;

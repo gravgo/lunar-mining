@@ -21,7 +21,7 @@
     screen: null, resultShown: false, statusAcc: 1, lastRank: null, lastResult: null,
     partsOpen: false, rankTab: "top", rankFrom: "hangar", clearArmed: false, clearTimer: null,
     consoleOpen: null, lastFun: null,
-    aiAuto: false, aiNeverAsk: false, aiLastReport: null, aiRunning: false,
+    aiLastReport: null, aiRunning: false, // v3.0.1：AI 检测（不再有自动升级开关；aiLastReport 存最近一次「AI检测」结果）
     pendingCeremony: false, lastCeremony: null, seenTier: 1, ceremonyActive: false, ceremonyTimers: [],
     supplyOpen: false, supply: null, confetti: null, share: null,
     lastTickSec: 999, fuelWarned: false
@@ -30,22 +30,19 @@
   // ---------- 本地偏好 ----------
   var PARTS_PREF_KEY = "lunar_mining_parts_pref_v1";
   var SEEN_TIER_KEY = "lunar_mining_seen_tier_v1";
-  var AI_AUTO_KEY = (cfg.aiUpgrade && cfg.aiUpgrade.autoKey) || "lunar_mining_ai_auto_v1";
+  // v3.0.1：「AI升级」大开关已改为「AI检测」（按失误对症加强，不再自动升级），旧的自动开关键顺手清掉
+  var AI_AUTO_LEGACY_KEY = (cfg.aiUpgrade && cfg.aiUpgrade.autoKey) || "lunar_mining_ai_auto_v1";
   (function loadPrefs() {
     // 手动升级部件：每次进入都默认收起（不再从本地偏好恢复“展开”，避免老用户一进来就是展开态）
     try { if (storage) storage.removeItem(PARTS_PREF_KEY); } catch (e) { /* ignore */ }
     ui.partsOpen = false;
-    try {
-      var rawAi = storage ? storage.getItem(AI_AUTO_KEY) : null;
-      if (rawAi) { var a = JSON.parse(rawAi); ui.aiAuto = !!(a && a.on); ui.aiNeverAsk = !!(a && a.neverAsk); }
-    } catch (e) { /* ignore */ }
+    try { if (storage) storage.removeItem(AI_AUTO_LEGACY_KEY); } catch (e) { /* ignore */ }
     try {
       var rawSeen = storage ? parseInt(storage.getItem(SEEN_TIER_KEY), 10) : NaN;
       ui.seenTier = (rawSeen >= 1 && rawSeen <= 9) ? rawSeen : progress.shipTier();
     } catch (e) { ui.seenTier = 1; }
   })();
   function savePartsPref() { try { if (storage) storage.setItem(PARTS_PREF_KEY, JSON.stringify({ open: !!ui.partsOpen })); } catch (e) { /* ignore */ } }
-  function saveAiAuto() { try { if (storage) storage.setItem(AI_AUTO_KEY, JSON.stringify({ on: !!ui.aiAuto, neverAsk: !!ui.aiNeverAsk })); } catch (e) { /* ignore */ } }
   function markSeenTier(t) { ui.seenTier = Math.max(ui.seenTier, t | 0); try { if (storage) storage.setItem(SEEN_TIER_KEY, String(ui.seenTier)); } catch (e) { /* ignore */ } }
 
   // ---------- v2.4.9 太空背景主题：记住选择（启动恢复已在创建 renderer 时通过 opts.bgTheme 完成；无效 / 加载失败的旧偏好顺手清掉） ----------
@@ -384,7 +381,7 @@
   function showScreen(name) {
     SCREENS.forEach(function (n) { var el = $("screen-" + n); if (el) el.classList.toggle("hidden", n !== name); });
     ui.screen = name;
-    if (name === "hangar") { ui.partsOpen = false; renderHangar(); onHangarEnter(); }
+    if (name === "hangar") { ui.partsOpen = false; renderHangar(); }
     else if (name === "result") { if (game.result) renderResult(game.result); }
     else if (name === "rank") renderRank();
   }
@@ -698,12 +695,12 @@
     if (sub) {
       if (sum.total > 0 && sum.maxed === sum.total) sub.textContent = "6 个部件全部满级 · 月神号就绪";
       else if (sum.aff > 0) sub.textContent = "当前有 " + sum.aff + " 个部件可立即升级 · 想升哪件点哪件";
-      else sub.textContent = "资源还不够 · 先去采矿，或回船坞点「AI升级」";
+      else sub.textContent = "资源还不够 · 先去采矿，或回船坞点「AI检测」对症加强";
     }
   }
 
   // =====================================================================
-  // AI 升级助手（极简大开关 · 自动按性价比升级）
+  // AI 检测助手（v3.0.1：读取最近失误原因 → 对症加强对应部件；不再有自动升级开关）
   // =====================================================================
   function summarizeSteps(res) {
     var map = {};
@@ -713,6 +710,11 @@
     });
     return Object.keys(map).map(function (k) { return map[k].name + " Lv." + map[k].from + "→" + map[k].to; }).join("、");
   }
+  function aiDiag() {
+    var ai = window.Lunar.AiAdvisor;
+    if (!ai || !ai.diagnose) return null;
+    return ai.diagnose(cfg, progress);
+  }
   function renderAiCard() {
     var card = $("ai-card");
     if (!card) return;
@@ -720,13 +722,7 @@
     if (!aiCfg || aiCfg.enabled === false || !window.Lunar.AiAdvisor) { card.style.display = "none"; return; }
     card.style.display = "";
     var btn = $("btn-ai-auto");
-    if (btn) {
-      btn.classList.toggle("on", !!ui.aiAuto);
-      btn.setAttribute("aria-pressed", ui.aiAuto ? "true" : "false");
-    }
-    var aiLbl = $("btn-ai-auto-label"), aiSub = $("btn-ai-auto-sub");
-    if (aiLbl) aiLbl.textContent = ui.aiAuto ? "AI升级中" : "AI升级";
-    if (aiSub) aiSub.textContent = ui.aiAuto ? "运行中 · 点此停用" : "全自动 · 性价比优先";
+    if (btn) { btn.classList.remove("on"); btn.setAttribute("aria-pressed", "false"); }
     var mBtn = $("btn-manual-upgrade"), mSub = $("btn-manual-sub");
     if (mSub) {
       var s = getPartsSummary();
@@ -741,64 +737,52 @@
     var rep = $("ai-report");
     if (rep) {
       var r = ui.aiLastReport;
-      if (r && r.count > 0) {
+      if (r && r.count > 0 && r.name) {
         rep.classList.remove("hidden");
         var detail = summarizeSteps(r);
-        rep.innerHTML = "⚡ 花 <b>" + r.totalOre + "</b> 矿石" + (r.totalParts ? " + <b>" + r.totalParts + "</b> 零件" : "") + " · 评分 <b>" + r.score + "/" + maxScore() + "</b>";
-        rep.title = detail;
+        rep.innerHTML = "🧠 " + (r.cause ? "近" + r.sample + "次 <b>" + r.cause.count + "</b> 次「" + esc(r.cause.label) + "」→ " : "") +
+          esc(r.name) + " <b>Lv." + r.from + "→Lv." + r.to + "</b> · 花 <b>" + r.totalOre + "</b> 矿石" + (r.totalParts ? " + <b>" + r.totalParts + "</b> 零件" : "");
+        rep.title = detail + (r.cause ? "\n原因：" + r.cause.why : "");
       } else {
         rep.classList.add("hidden"); rep.innerHTML = "";
       }
     }
   }
-  function toggleAiAuto() {
-    if (ui.aiAuto) {
-      ui.aiAuto = false; saveAiAuto();
-      toast("AI升级已停用");
-      log("AI 升级：已停用（手动升级不受影响）");
-      renderAiCard();
-      return;
-    }
-    if (!ui.aiNeverAsk && $("modal-ai-confirm")) {
-      $("modal-ai-confirm").classList.remove("hidden");
-      return;
-    }
-    enableAiAuto();
-  }
-  function enableAiAuto() {
-    ui.aiAuto = true; saveAiAuto();
-    sound.ensure(); sound.blip();
-    toast("AI升级已开启", "good");
-    log("AI 升级：已开启（按性价比自动升级，直到买不起或满级）");
-    renderAiCard();
-    runAiAuto("enable");
-  }
-  function runAiAuto(trigger) {
-    if (!ui.aiAuto || ui.aiRunning) return { ok: false, skipped: true };
-    if (game.isRunning && game.isRunning()) return { ok: false, code: "running" };
-    if (ui.screen !== "hangar") return { ok: false, code: "not_hangar" };
+  // 点「AI检测」：诊断最近失误 → 对症加强（没失误记录时按性价比兜底）；资源不足只给建议、不扣资源
+  function aiDetect() {
     var ai = window.Lunar.AiAdvisor;
-    if (!ai) return { ok: false, code: "no_advisor" };
+    if (!ai || !ai.detectAndUpgrade) return { ok: false, code: "no_advisor" };
+    if (game.isRunning && game.isRunning()) return { ok: false, code: "running" };
+    if (ui.aiRunning) return { ok: false, code: "busy" };
+    sound.ensure();
     ui.aiRunning = true;
     try {
       var beforeTier = progress.shipTier();
       var beforeStats = progress.shipStats();
-      var res = ai.autoUpgrade(cfg, progress, 0, ai.MAX_AUTO_STEPS || 48);
-      if (res && res.count > 0) {
-        ui.aiLastReport = res;
-        sound.ensure(); sound.upgrade();
-        log("AI 自动升级 " + res.count + " 次（-" + res.totalOre + " 矿石" + (res.totalParts ? "、" + res.totalParts + " 月核零件" : "") + "）：" + summarizeSteps(res));
-        if (res.tierAfter > beforeTier) {
-          announceTierChange(beforeTier, beforeStats);
-          toast("AI 助手帮你升级了 " + res.count + " 次", "good");
-        } else {
-          toast("AI 助手帮你升级了 " + res.count + " 次", "good");
-        }
-      } else if (res) {
-        ui.aiLastReport = null;
+      var res = ai.detectAndUpgrade(cfg, progress, 8);
+      ui.aiLastReport = res;
+      if (res && res.ok && res.count > 0) {
+        sound.upgrade();
+        var whyTxt = res.cause ? ("近" + res.sample + "次失败中 " + res.cause.count + " 次「" + res.cause.label + "」→ 对症加强 " + res.name) : "暂无失误记录 → 按性价比加强 " + res.name;
+        log("AI 检测：" + whyTxt + " Lv." + res.from + " → Lv." + res.to + "（共升 " + res.count + " 级，-" + res.totalOre + " 矿石" + (res.totalParts ? "、" + res.totalParts + " 月核零件" : "") + "）");
+        if (res.tierAfter > beforeTier) announceTierChange(beforeTier, beforeStats);
+        toast("AI 检测：" + res.name + " 升到 Lv." + res.to + "！", "good");
+        renderHangar();
+        flushPendingCeremony();
+      } else if (res && res.code === "max_level") {
+        toast("全部部件已满级", "good");
+        renderHangar();
+      } else if (res && res.pick) {
+        var g = [];
+        if (res.gap && res.gap.ore > 0) g.push(res.gap.ore + " 矿石");
+        if (res.gap && res.gap.parts > 0) g.push(res.gap.parts + " 零件");
+        var head = res.cause ? ("AI 检测：近" + res.sample + "次失败 " + res.cause.count + " 次「" + res.cause.label + "」") : "AI 检测：暂无失误记录";
+        toast(head + " → 建议加强 " + res.pick.name + "，还差 " + (g.join(" + ") || "资源"), "bad");
+        log(head + " → 建议加强 " + res.pick.name + " Lv." + res.pick.level + " → Lv." + res.pick.nextLevel + "（还差 " + (g.join(" + ") || "资源") + "）");
+        renderHangar();
+      } else {
+        renderHangar();
       }
-      renderHangar();
-      flushPendingCeremony();
       updateConsoleStatus();
       return res;
     } finally { ui.aiRunning = false; }
@@ -834,7 +818,7 @@
       ui.aiLastReport = null;
       sound.upgrade();
       toast("AI 助手：" + res.name + " 升到 Lv." + res.to + "！", "good");
-      log("AI 升级 " + res.name + " Lv." + res.from + " → Lv." + res.to + "（-" + res.cost.ore + " 矿石" + (res.cost.parts ? "、" + res.cost.parts + " 月核零件" : "") + "）");
+      log("AI 助手 " + res.name + " Lv." + res.from + " → Lv." + res.to + "（-" + res.cost.ore + " 矿石" + (res.cost.parts ? "、" + res.cost.parts + " 月核零件" : "") + "）");
       announceTierChange(beforeTier, beforeStats);
       renderHangar();
       flushPendingCeremony();
@@ -846,13 +830,6 @@
     }
     updateConsoleStatus();
     return res;
-  }
-
-  function onHangarEnter() {
-    if (ui.aiAuto && !ui.aiRunning && game.phase === "HANGAR") {
-      // 回到船坞自动续升
-      runAiAuto("enter");
-    }
   }
 
   // =====================================================================
@@ -1423,7 +1400,7 @@
     ui.supply = null;
     if (!game.isRunning()) {
       fillResBar("hangar");
-      if (ui.screen === "hangar") { renderHangar(); onHangarEnter(); }
+      if (ui.screen === "hangar") { renderHangar(); }
     }
   }
   function smooth(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
@@ -1678,7 +1655,11 @@
     if (dmgEl) {
       if (!r.success && r.damage) {
         dmgEl.classList.remove("hidden");
-        dmgEl.innerHTML = '<b>🔧 ' + esc(r.damage.detail) + '</b>' + (rw.couponUsed ? '<br>已用免修券抵扣，本次未扣矿石。' : (rw.repairPaid < rw.repairCost ? '<br>矿石不足，仅扣到 0（应扣 ' + rw.repairCost + '）。' : ''));
+        var dmgR = '<b>🔧 ' + esc(r.damage.detail) + '</b>' + (rw.couponUsed ? '<br>已用免修券抵扣，本次未扣矿石。' : (rw.repairPaid < rw.repairCost ? '<br>矿石不足，仅扣到 0（应扣 ' + rw.repairCost + '）。' : ''));
+        // v3.0.1：AI 检测提示 —— 本局失误主因 → 建议回船坞对症加强的部件
+        var aiHint = (window.Lunar.AiAdvisor && window.Lunar.AiAdvisor.failHint) ? window.Lunar.AiAdvisor.failHint(cfg, progress) : "";
+        if (aiHint) dmgR += '<div class="res-ai-hint">🧠 AI 检测：' + esc(aiHint) + '</div>';
+        dmgEl.innerHTML = dmgR;
       } else { dmgEl.classList.add("hidden"); dmgEl.innerHTML = ""; }
     }
 
@@ -1927,7 +1908,7 @@
   // =====================================================================
   // 弹窗辅助
   // =====================================================================
-  var MODAL_IDS = ["modal-ceremony", "modal-share", "modal-supply", "modal-rename", "modal-parts", "modal-bgtheme", "modal-ai-confirm"];
+  var MODAL_IDS = ["modal-ceremony", "modal-share", "modal-supply", "modal-rename", "modal-parts", "modal-bgtheme"];
   function anyModalOpen() {
     for (var i = 0; i < MODAL_IDS.length; i++) { var el = $(MODAL_IDS[i]); if (el && !el.classList.contains("hidden")) return MODAL_IDS[i]; }
     return null;
@@ -1946,7 +1927,6 @@
     if (top === "modal-rename") { closeRename(); return true; }
     if (top === "modal-parts") { closePartsModal(); return true; }
     if (top === "modal-bgtheme") { closeBgThemeModal(); return true; }
-    if (top === "modal-ai-confirm") { $("modal-ai-confirm").classList.add("hidden"); return true; }
     if (top === "modal-supply") {
       var su = ui.supply;
       if (su && (su.opened || su.stage === "ready")) closeSupplyModal(); else supplySkip();
@@ -2039,20 +2019,9 @@
     applyBgTheme(card.getAttribute("data-bg-theme"));
   });
   if ($("modal-rename")) $("modal-rename").addEventListener("click", function (e) { if (e.target === this) closeRename(); });
-  if ($("modal-ai-confirm")) $("modal-ai-confirm").addEventListener("click", function (e) { if (e.target === this) { this.classList.add("hidden"); sound.blip(); } });
 
-  // AI 大开关
-  if ($("btn-ai-auto")) $("btn-ai-auto").addEventListener("click", function () { sound.ensure(); sound.blip(); toggleAiAuto(); });
-  if ($("btn-ai-confirm-ok")) $("btn-ai-confirm-ok").addEventListener("click", function () {
-    var chk = $("ai-confirm-never");
-    if (chk && chk.checked) ui.aiNeverAsk = true;
-    if ($("modal-ai-confirm")) $("modal-ai-confirm").classList.add("hidden");
-    enableAiAuto();
-  });
-  if ($("btn-ai-confirm-cancel")) $("btn-ai-confirm-cancel").addEventListener("click", function () {
-    if ($("modal-ai-confirm")) $("modal-ai-confirm").classList.add("hidden");
-    sound.blip();
-  });
+  // AI 检测（v3.0.1：按最近失误原因对症加强；旧的「AI升级」自动开关与确认弹窗已移除）
+  if ($("btn-ai-auto")) $("btn-ai-auto").addEventListener("click", function () { sound.ensure(); sound.blip(); aiDetect(); });
 
   // 船坞：改名 / 回看首航礼 / 分享飞船
   if ($("btn-rename")) $("btn-rename").addEventListener("click", function () { openRename(); });
@@ -2470,7 +2439,9 @@
     var z = game.zone() || {};
     var s = progress.state;
     var txt = "阶段：" + ph + " · 矿区：" + (z.name || "-") + " · 限时 " + progress.timeLimit() + "s\n矿石 " + s.ore + " · 月核零件 " + s.parts + " · 飞船评分 " + progress.score() + "/" + maxScore() + "（Lv." + progress.shipTier() + " " + progress.displayShipName() + "）· 着陆次数 " + s.runs;
-    txt += "\nAI 自动升级：" + (ui.aiAuto ? "开" : "关") + " · 补给站 Lv." + progress.supplyLevelInfo().level + "（里程 " + s.supply.miles + " · 箱 " + s.supply.opened + " · 免修券 " + (s.supply.coupons || 0) + "）· 首航礼已看 Lv." + ui.seenTier;
+    var aiD = aiDiag();
+    var aiTxt = !aiD ? "—" : (aiD.cause ? ("主因「" + aiD.cause.label + "」×" + aiD.cause.count + (aiD.target ? " → 建议加强 " + aiD.target.name + " Lv." + aiD.target.nextLevel : " → 对症部件已满级")) : (aiD.target ? "暂无失误记录 → 按性价比 " + aiD.target.name + " Lv." + aiD.target.nextLevel : "全部满级"));
+    txt += "\nAI 检测（最近失败 " + ((s.failLog && s.failLog.length) || 0) + " 条）：" + aiTxt + " · 补给站 Lv." + progress.supplyLevelInfo().level + "（里程 " + s.supply.miles + " · 箱 " + s.supply.opened + " · 免修券 " + (s.supply.coupons || 0) + "）· 首航礼已看 Lv." + ui.seenTier;
     var bestTop = leaderboard.top(1)[0];
     txt += "\n本机最高分：" + (bestTop ? bestTop.score + " 分（" + bestTop.zoneName + "）" : "—") + " · 上榜 " + leaderboard.state.records.length + " 条";
     if (game.phase === "FLYING" && game.terrain) {
@@ -2560,7 +2531,7 @@
     aiAdvisor: window.Lunar.AiAdvisor, shareCard: window.Lunar.ShareCard, shareCopy: window.Lunar.ShareCopy,
     startRound: startRound, restartLanding: restartLanding, showScreen: showScreen, renderHangar: renderHangar,
     renderResult: renderResult, renderRank: renderRank, openRank: openRank, closeRank: closeRank, renderAiCard: renderAiCard,
-    aiApplyOne: aiApplyOne, aiApplyBatch: aiApplyBatch, toggleAiAuto: toggleAiAuto, enableAiAuto: enableAiAuto, runAiAuto: runAiAuto,
+    aiApplyOne: aiApplyOne, aiApplyBatch: aiApplyBatch, aiDetect: aiDetect, aiDiagnose: aiDiag,
     renderSupplyCard: renderSupplyCard, openShare: openShare, closeShareModal: closeShareModal, onShareSuccess: onShareSuccess,
     openSupplyFlow: openSupplyFlow, doSupplyOpen: doSupplyOpen, supplySkip: supplySkip, closeSupplyModal: closeSupplyModal,
     showCeremony: showCeremony, closeCeremony: closeCeremony, finishCeremonyUI: finishCeremonyUI,
