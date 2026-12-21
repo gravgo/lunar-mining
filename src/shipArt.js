@@ -1,6 +1,8 @@
 // 登陆月球 v2.4 · 飞船 9 级外观：部件 Lv.1~9（评分 6~54），9 档外观逐级加细节与炫目特效
 // 纯 SVG 字符串生成（无 DOM），船坞大图 / 首航礼 / 分享卡 / 飞行中共用；外观与碰撞体解耦（碰撞判定不变）
-// opts: { detail: true(默认，加金属高光/接缝/铆钉/编号/警示灯/喷口内焰/徽标/划痕；false 返回简版), animate: true(默认，逐级特效动画) }
+// opts: { detail: true(默认，加金属高光/接缝/铆钉/编号/警示灯/喷口内焰/徽标/划痕；false 返回简版), animate: true(默认，逐级特效动画),
+//         flight: false(默认)。true = 飞行精灵模式（v2.4.7）：加框 viewBox 252×322 防裁切、强制静态（忽略 animate）、去掉静态火焰（飞行中由 Canvas 实时喷焰） }
+// ShipArt.flightBox = { x, y, w, h, anchorX, anchorY }：飞行精灵 viewBox 与脚垫底边锚点，renderer.js 用它对位
 (function (root) {
   "use strict";
 
@@ -72,7 +74,8 @@
     return "#ffd45c";
   }
   function defs(tier, anim) {
-    var g = glowColor(tier), pre = (tier >= 6 && anim) ? 'rk' : (anim ? "rks" : "rkn"), p = pre + tier + "_";
+    // v2.4.7：渐变 id 统一按档位生成（原先 animate:false 时前缀为 rkn 与 svg() 的引用前缀不一致，飞行精灵/剪影会丢渐变）
+    var g = glowColor(tier), p = "r" + (tier >= 6 ? "k" : "s") + tier + "_";
     var s = '<defs>' + bodyGradient(tier).replace(/id="rkBody"/, 'id="rkBody' + p + '"') + flameGradient(tier).replace(/id="rkFlame"/, 'id="rkFlame' + p + '"') +
       '<radialGradient id="rkGlow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="' + g + '" stop-opacity="0.5"/><stop offset="1" stop-color="' + g + '" stop-opacity="0"/></radialGradient>' +
       '<linearGradient id="rkShine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>' +
@@ -312,23 +315,25 @@
     return s;
   }
 
-  // 生成某档外观的 SVG（viewBox 220×300）
+  // v2.4.7：飞行精灵画布（四周留 8~16 余量，避免翼板 / 天线 / 星尘贴边裁切；anchorX/anchorY = 脚垫底边中点）
+  var FLIGHT_BOX = { x: -16, y: -12, w: 252, h: 322, anchorX: 110, anchorY: 279 };
+
+  // 生成某档外观的 SVG（船坞/首航礼/分享卡：viewBox 220×300；opts.flight=true：用 FLIGHT_BOX 并去掉静态火焰、强制静态）
   function svg(tier, opts) {
     opts = opts || {};
     tier = clampTier(tier);
+    var flight = !!opts.flight;
     var detail = opts.detail !== false;
-    var anim = opts.animate !== false;
+    var anim = opts.animate !== false && !flight;
     var big = !!opts.big;
     var w = opts.width || 300, h = opts.height || 410;
     var p = "r" + (tier >= 6 ? "k" : "s") + tier + "_";
-    var s = '<svg viewBox="0 0 220 300" width="' + w + '" height="' + h + '" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="ship-svg ship-svg-t' + tier + (big ? " ship-svg-big" : "") + '">' + defs(tier, anim);
-    // 定义唯一 id 引用替换（同页多张 SVG 避免渐变 id 冲突）
-    s = s.replace(/id="rkBody"/g, 'id="rkBody' + p + '"').replace(/id="rkFlame"/g, 'id="rkFlame' + p + '"');
-    s = s.replace(/url\(#rkBody\)/g, "url(#rkBody" + p + ")").replace(/url\(#rkFlame\)/g, "url(#rkFlame" + p + ")");
+    var vb = flight ? (FLIGHT_BOX.x + " " + FLIGHT_BOX.y + " " + FLIGHT_BOX.w + " " + FLIGHT_BOX.h) : "0 0 220 300";
+    var s = '<svg viewBox="' + vb + '" width="' + w + '" height="' + h + '" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="ship-svg ship-svg-t' + tier + (flight ? " ship-svg-flight" : "") + (big ? " ship-svg-big" : "") + '">' + defs(tier, anim);
     s += '<circle cx="110" cy="130" r="108" fill="url(#rkGlow)" opacity="' + (tier >= 9 ? "0.82" : "0.56") + '"/>';
     if (tier >= 9) s += divineBase(tier, anim);
     if (tier >= 7) s += solarWings(tier, anim);
-    s += flame(tier);
+    if (!flight) s += flame(tier);
     s += legs(tier);
     s += fins(tier);
     s += nozzles(tier);
@@ -337,10 +342,12 @@
     if (tier >= 8) {
       s += '<circle cx="110" cy="106" r="33" fill="none" stroke="#9fe6ff" stroke-width="2" opacity="0.4" stroke-dasharray="4 5">' + (anim ? '<animateTransform attributeName="transform" type="rotate" from="0 110 106" to="360 110 106" dur="9s" repeatCount="indefinite"/>' : '') + '</circle>';
     }
+    // v2.4.7：渐变 id 引用统一放到全串拼完后替换（原先在拼机身之前替换，机身/火焰里的 url(#rkBody)、url(#rkFlame) 仍是旧 id，导致金色机身渐变一直未生效、只剩背后光晕；飞行精灵与船坞大图同步修复）
+    s = s.replace(/url\(#rkBody\)/g, "url(#rkBody" + p + ")").replace(/url\(#rkFlame\)/g, "url(#rkFlame" + p + ")");
     return s + "</svg>";
   }
 
-  var ShipArt = { thresholds: DEFAULT_THRESHOLDS, names: DEFAULT_NAMES, levels: LEVELS, tierOf: tierOf, info: info, svg: svg };
+  var ShipArt = { thresholds: DEFAULT_THRESHOLDS, names: DEFAULT_NAMES, levels: LEVELS, tierOf: tierOf, info: info, svg: svg, flightBox: FLIGHT_BOX };
 
   root.Lunar = root.Lunar || {};
   root.Lunar.ShipArt = ShipArt;

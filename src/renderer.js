@@ -1,4 +1,4 @@
-// 登陆月球 v2.3 五项新功能版 · Canvas 渲染层：深空背景、月球地形、着陆区、9 级飞船外观、陨石与预警、粒子特效（含失败增强特效）、HUD 仪表、全屏金句贴纸闪字（Canvas 绘制，不遮挡 DOM 结算卡）
+// 登陆月球 v2.3 五项新功能版 · Canvas 渲染层：深空背景、月球地形、着陆区、9 级飞船外观（v2.4.7 起飞行画面直接复用船坞 ShipArt SVG 皮肤精灵）、陨石与预警、粒子特效（含失败增强特效）、HUD 仪表、全屏金句贴纸闪字（Canvas 绘制，不遮挡 DOM 结算卡）
 (function (root) {
   "use strict";
   var W = 1080, H = 1920;
@@ -108,7 +108,11 @@
     this.scorches = [];
     this.wreckFalls = [];
     this.reducedMotion = (typeof root.matchMedia === "function") ? !!root.matchMedia("(prefers-reduced-motion: reduce)").matches : false;
+    // v2.4.7：飞行皮肤精灵缓存（船坞同款 ShipArt SVG → 离屏 canvas）+ 最近一次 _drawShip 的绘制信息（测试/自检用）
+    this._shipSprites = {};
+    this._shipDrawInfo = null;
     this.resize();
+    this._preloadShipSprites();
   }
 
   // v2.2：读取解压反馈配置（浅合并兜底）
@@ -748,13 +752,251 @@
     ctx.fillText("垂速≤" + Math.round(game.physics.params.safeMaxVy) + " · 横速≤" + Math.round(game.physics.params.safeMaxVx), safe.center, sy - 74);
   };
 
-  // ---------- 绘制：飞船 ----------
+// ---------- 绘制：飞船 ----------
+  // v2.4.7：飞行中的飞船直接复用船坞 9 级皮肤（ShipArt.svg 生成 → 离屏光栅化为精灵 → drawImage），
+  // 与船坞大图 / 首航礼 / 分享卡同一套美术；火焰、警示灯、LED 灯带、雷达扫描、星尘等动效由 Canvas 实时叠加。
+  // 精灵未就绪 / 加载失败时回退到旧版矢量飞船（_drawShipLegacyBody），不会白屏。
+  var SHIP_SPRITE_S = 0.384;   // 精灵 viewBox 单位 → 1× 本地坐标（外层还有 SHIP_SCALE=2 放大；船顶与 SHIP_TOP_OFF=172 对齐）
+  var SHIP_SPRITE_RASTER = 2.5; // 光栅倍率：252×322 → 630×805，DPR 2 下仍清晰
+  var SHIP_FLIGHT_FALLBACK_BOX = { x: -16, y: -12, w: 252, h: 322, anchorX: 110, anchorY: 279 };
+
+  function shipSpriteBox() {
+    var SA = root.Lunar && root.Lunar.ShipArt;
+    return (SA && SA.flightBox) || SHIP_FLIGHT_FALLBACK_BOX;
+  }
+
+  // 精灵 viewBox → 飞船本地坐标（与旧手绘同一坐标系；脚垫底边 viewBox y=279 对齐本地锚点 y=anchorY 物理触地面）
+  Renderer.prototype._shipSpriteGeometry = function (anchorY) {
+    var b = shipSpriteBox(), S = SHIP_SPRITE_S;
+    return {
+      S: S, box: b, anchorY: anchorY,
+      dx: (b.x - b.anchorX) * S,
+      dy: anchorY + (b.y - b.anchorY) * S,
+      dw: b.w * S,
+      dh: b.h * S,
+      lx: function (vx) { return (vx - b.anchorX) * S; },
+      ly: function (vy) { return anchorY + (vy - b.anchorY) * S; }
+    };
+  };
+
+  // 取得某档皮肤精灵（懒创建；构造函数里已预热 1~9 档）
+  Renderer.prototype._shipSprite = function (tier) {
+    tier = Math.max(1, Math.min(9, Math.floor(Number(tier) || 1)));
+    var rec = this._shipSprites[tier];
+    if (rec) return rec;
+    rec = { tier: tier, state: "none", img: null, canvas: null, svg: "", w: 0, h: 0 };
+    this._shipSprites[tier] = rec;
+    var SA = root.Lunar && root.Lunar.ShipArt;
+    if (!SA || typeof SA.svg !== "function" || typeof Image === "undefined" || typeof document === "undefined") { rec.state = "fail"; return rec; }
+    try {
+      var w = Math.round(SHIP_FLIGHT_FALLBACK_BOX.w * SHIP_SPRITE_RASTER);
+      var h = Math.round(SHIP_FLIGHT_FALLBACK_BOX.h * SHIP_SPRITE_RASTER);
+      var svgStr = SA.svg(tier, { detail: true, animate: false, flight: true, width: w, height: h });
+      rec.svg = svgStr; rec.w = w; rec.h = h; rec.state = "loading";
+      var img = new Image();
+      rec.img = img;
+      img.onload = function () {
+        try {
+          var cv = document.createElement("canvas");
+          cv.width = w; cv.height = h;
+          cv.getContext("2d").drawImage(img, 0, 0, w, h);
+          rec.canvas = cv; rec.state = "ready";
+        } catch (e) { rec.state = "fail"; }
+      };
+      img.onerror = function () { rec.state = "fail"; };
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgStr);
+    } catch (e) { rec.state = "fail"; }
+    return rec;
+  };
+
+  Renderer.prototype._preloadShipSprites = function () {
+    for (var t = 1; t <= 9; t++) this._shipSprite(t);
+  };
+
+  // 飞行中实时叠加的动效（与船坞 SVG 里的 SMIL 动画一一对应：警示灯 / LED 灯带 / 底盘灯 / 翼尖粒子 / 雷达扫描 / 星尘 / 月环流光）
+  Renderer.prototype._drawShipLiveFx = function (ctx, tier, t, g) {
+    var tt = this.reducedMotion ? 0 : t;
+    var S = g.S, lx = g.lx, ly = g.ly;
+    ctx.save();
+    // Lv.5+ 警示灯闪烁（机腹左红右黄）
+    if (tier >= 5) {
+      var warn = [[70, 188, "255,95,110", 0.5 + 0.5 * Math.sin(tt * 5.7)], [150, 188, "255,207,74", 0.5 + 0.5 * Math.sin(tt * 5.7 + Math.PI)]];
+      for (var wi = 0; wi < warn.length; wi++) {
+        var wx = lx(warn[wi][0]), wy = ly(warn[wi][1]), wa = 0.25 + 0.75 * warn[wi][3];
+        var wg = ctx.createRadialGradient(wx, wy, 0.5 * S, wx, wy, 11 * S);
+        wg.addColorStop(0, "rgba(" + warn[wi][2] + "," + (0.85 * wa).toFixed(3) + ")");
+        wg.addColorStop(1, "rgba(" + warn[wi][2] + ",0)");
+        ctx.fillStyle = wg;
+        ctx.beginPath(); ctx.arc(wx, wy, 11 * S, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // Lv.6+ 青色 LED 灯带流动 + 环形底盘灯呼吸
+    if (tier >= 6) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(214,253,255,0.95)";
+      ctx.shadowColor = "#5ff3ff";
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 3.2 * S;
+      ctx.lineCap = "round";
+      ctx.setLineDash([10 * S, 8 * S]);
+      ctx.lineDashOffset = -((tt * 15 * S) % (18 * S));
+      var strips = [[80, 108, 76, 168], [140, 108, 144, 168]];
+      for (var si = 0; si < strips.length; si++) {
+        ctx.beginPath();
+        ctx.moveTo(lx(strips[si][0]), ly(strips[si][1]));
+        ctx.lineTo(lx(strips[si][2]), ly(strips[si][3]));
+        ctx.stroke();
+      }
+      ctx.restore();
+      var ba = this.reducedMotion ? 0.7 : 0.45 + 0.45 * Math.sin(tt * 3.5);
+      ctx.strokeStyle = "rgba(95,243,255," + ba.toFixed(3) + ")";
+      ctx.lineWidth = 3.5 * S;
+      ctx.beginPath();
+      ctx.ellipse(lx(110), ly(204), 46 * S, 9 * S, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Lv.7+ 翼尖金粒子闪烁
+    if (tier >= 7) {
+      var tips = [[8, 124, 0], [4, 160, 0.8], [10, 190, 1.4], [212, 124, 0.4], [216, 160, 1.1], [210, 190, 1.8]];
+      var tr = tier >= 9 ? 3 : 2.2;
+      for (var pi = 0; pi < tips.length; pi++) {
+        var pa = this.reducedMotion ? 0.9 : 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(tt * 2.6 + tips[pi][2] * 2.2));
+        var px = lx(tips[pi][0]), py = ly(tips[pi][1]);
+        var pg = ctx.createRadialGradient(px, py, 0, px, py, tr * 3 * S);
+        pg.addColorStop(0, "rgba(255,233,138," + pa.toFixed(3) + ")");
+        pg.addColorStop(1, "rgba(255,233,138,0)");
+        ctx.fillStyle = pg;
+        ctx.beginPath(); ctx.arc(px, py, tr * 3 * S, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(255,246,201," + Math.min(1, pa + 0.1).toFixed(3) + ")";
+        ctx.beginPath(); ctx.arc(px, py, tr * S, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // Lv.8+ 顶部雷达碟扫描扇面 + 舷窗虚线环旋转
+    if (tier >= 8) {
+      ctx.save();
+      ctx.translate(lx(110), ly(10));
+      ctx.rotate(tt * 1.5708); // 与船坞 SVG 雷达 4s 一圈同速
+      var rg = ctx.createRadialGradient(0, 0, 0, 0, 0, 52 * S);
+      rg.addColorStop(0, "rgba(159,230,255,0.34)");
+      rg.addColorStop(1, "rgba(159,230,255,0)");
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.arc(0, 0, 52 * S, -0.52, 0.22); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "rgba(214,246,255,0.75)";
+      ctx.lineWidth = 2 * S;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(0.22) * 52 * S, Math.sin(0.22) * 52 * S); ctx.stroke();
+      ctx.restore();
+      ctx.save();
+      ctx.strokeStyle = "rgba(159,230,255,0.5)";
+      ctx.lineWidth = 2 * S;
+      ctx.setLineDash([4 * S, 5 * S]);
+      ctx.lineDashOffset = -((tt * 19 * S) % (9 * S));
+      ctx.beginPath(); ctx.arc(lx(110), ly(106), 33 * S, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    // Lv.9 星尘环绕 + 月环流光
+    if (tier >= 9) {
+      var stars = [[16, 60, 3, "255,246,201"], [32, 210, 2.4, "255,226,122"], [196, 52, 3.2, "255,255,255"], [204, 214, 2.2, "159,230,255"], [26, 150, 2, "255,255,255"], [186, 146, 2.4, "255,226,122"], [44, 26, 2.2, "255,255,255"], [172, 24, 2, "159,230,255"], [12, 250, 2.4, "255,226,122"], [206, 252, 2.6, "255,255,255"], [58, 84, 2, "255,255,255"], [160, 82, 2, "255,233,160"]];
+      for (var xi = 0; xi < stars.length; xi++) {
+        var xa = this.reducedMotion ? 0.9 : 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(tt * (1.6 + (xi % 5) * 0.3) + xi * 1.7));
+        var sx = lx(stars[xi][0]), sy = ly(stars[xi][1]);
+        ctx.fillStyle = "rgba(" + stars[xi][3] + "," + xa.toFixed(3) + ")";
+        ctx.beginPath(); ctx.arc(sx, sy, stars[xi][2] * S, 0, Math.PI * 2); ctx.fill();
+      }
+      // 月环上的流光弧段（椭圆 rx90 ry27，整体旋转 -18°，与船坞一致）
+      ctx.save();
+      ctx.translate(lx(110), ly(118));
+      ctx.rotate((-18 * Math.PI) / 180);
+      ctx.strokeStyle = "rgba(255,251,224,0.95)";
+      ctx.lineWidth = 3.2 * S;
+      ctx.lineCap = "round";
+      var ra0 = tt * 1.1;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 90 * S, 27 * S, 0, ra0, ra0 + 0.72);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+
+  // 推进火焰（v2.4.7：按船坞 flameGradient 分档配色 + 贴合精灵喷口位置；Lv.4+ 双喷口）
+  Renderer.prototype._drawShipThrust = function (ctx, tier, thrustPower, t, g) {
+    if (thrustPower <= 0) return;
+    var baseY = g ? g.ly(236) : 42;
+    var cxList = g ? (tier >= 4 ? [g.lx(95), g.lx(125)] : [0]) : [0];
+    var halfW = g ? (tier >= 4 ? 5.6 : 12) : 17;
+    var fl = ((g ? 54 : 52) + 9 * Math.sin(t * 46) + Math.random() * (g ? 14 : 16)) * thrustPower;
+    // 喷口辉光（Lv.4+ 蓝白 / 低阶暖橙，与船坞喷口内焰同色系）
+    var engCol = tier >= 4 ? "120,205,255" : "255,176,72";
+    var engW = (g ? 34 : 46) + 5 * Math.sin(t * 34);
+    var engR = g ? 48 : 64;
+    var eng = ctx.createRadialGradient(0, baseY + 2, 2, 0, baseY + 2, engR);
+    eng.addColorStop(0, "rgba(255,255,255,0.72)");
+    eng.addColorStop(0.32, "rgba(" + engCol + ",0.36)");
+    eng.addColorStop(1, "rgba(" + engCol + ",0)");
+    ctx.fillStyle = eng;
+    ctx.beginPath();
+    ctx.ellipse(0, baseY + 2, engW * (0.85 + 0.15 * thrustPower), engR * 0.55 * (0.8 + 0.2 * thrustPower), 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (var ci = 0; ci < cxList.length; ci++) {
+      var cx = cxList[ci];
+      var lfl = fl * (ci === 0 ? 1 : 0.94 + Math.random() * 0.1);
+      var fg = ctx.createLinearGradient(cx, baseY, cx, baseY + lfl);
+      if (tier >= 9) {
+        fg.addColorStop(0, "rgba(255,255,255,0.96)");
+        fg.addColorStop(0.24, "rgba(255,243,168,0.92)");
+        fg.addColorStop(0.55, "rgba(159,230,255,0.72)");
+        fg.addColorStop(1, "rgba(63,123,255,0)");
+      } else if (tier >= 6) {
+        fg.addColorStop(0, "rgba(255,255,255,0.96)");
+        fg.addColorStop(0.26, "rgba(191,239,255,0.92)");
+        fg.addColorStop(0.64, "rgba(63,168,255,0.62)");
+        fg.addColorStop(1, "rgba(42,107,255,0)");
+      } else if (tier >= 4) {
+        fg.addColorStop(0, "rgba(255,255,255,0.96)");
+        fg.addColorStop(0.28, "rgba(159,228,255,0.9)");
+        fg.addColorStop(0.66, "rgba(63,168,255,0.6)");
+        fg.addColorStop(1, "rgba(31,107,255,0)");
+      } else {
+        fg.addColorStop(0, "rgba(255,255,255,0.96)");
+        fg.addColorStop(0.26, "rgba(255,213,92,0.92)");
+        fg.addColorStop(0.66, "rgba(255,130,30,0.6)");
+        fg.addColorStop(1, "rgba(255,110,20,0)");
+      }
+      // 外层柔焰（Lv.6 蓝 / Lv.9 金，呼应船坞 flame() 的附加火焰层）
+      if (tier >= 6) {
+        ctx.fillStyle = tier >= 9 ? "rgba(255,233,138,0.26)" : "rgba(95,208,255,0.3)";
+        ctx.beginPath();
+        ctx.moveTo(cx - halfW * 1.5, baseY);
+        ctx.quadraticCurveTo(cx - halfW * 0.9, baseY + lfl * 0.75, cx, baseY + lfl * 1.18);
+        ctx.quadraticCurveTo(cx + halfW * 0.9, baseY + lfl * 0.75, cx + halfW * 1.5, baseY);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.moveTo(cx - halfW, baseY);
+      ctx.quadraticCurveTo(cx - halfW * 0.55, baseY + lfl * 0.6, cx, baseY + lfl);
+      ctx.quadraticCurveTo(cx + halfW * 0.55, baseY + lfl * 0.6, cx + halfW, baseY);
+      ctx.closePath();
+      ctx.fill();
+      // 白芯
+      ctx.fillStyle = "rgba(255,255,255,0.86)";
+      ctx.beginPath();
+      ctx.moveTo(cx - halfW * 0.42, baseY);
+      ctx.quadraticCurveTo(cx - halfW * 0.18, baseY + lfl * 0.35, cx, baseY + lfl * 0.6);
+      ctx.quadraticCurveTo(cx + halfW * 0.18, baseY + lfl * 0.35, cx + halfW * 0.42, baseY);
+      ctx.closePath();
+      ctx.fill();
+    }
+  };
+
   Renderer.prototype._drawShip = function (game) {
     var ctx = this.ctx, p = game.physics, f = p.flags, t = this.time;
     this._shipPos = { x: p.x, y: p.y };
 
     // v2.4.5：飞船整体视觉放大 SHIP_SCALE（2×）。缩放锚点落在底部触地面（p.y + shipHalfHeight）：
-    // 脚垫放大后仍贴着着陆面不陷进地形；护盾圈 / 自动稳姿环 / 环绕机器人 / 光晕 / 火焰 / 起落架 / 天线随同一矩阵等比放大。
+    // 脚垫放大后仍贴着着陆面不陷进地形；护盾圈 / 自动稳姿环 / 环绕机器人 / 光晕 / 火焰 / 皮肤精灵随同一矩阵等比放大。
     var anchorY = (p.params && p.params.shipHalfHeight) || 44;
     ctx.save();
     ctx.translate(p.x, p.y + anchorY); // 锚点：底部触地面
@@ -801,16 +1043,73 @@
     }
 
     var tier = (game.progress && game.progress.shipTier) ? game.progress.shipTier() : ((game.result && game.result.shipTier) || 1);
-    // v2.3：高级外观光晕（Lv.6 青光 / Lv.9 金白光环）
+    // v2.3：高级外观光晕（Lv.6 青光 / Lv.9 金白光环）；v2.4.7 半径调到 96，罩住新皮肤
     if (tier >= 6 && !this.reducedMotion) {
       var auraCol = tier >= 9 ? "255,233,160" : "127,230,255";
-      var aura = ctx.createRadialGradient(0, -6, 20, 0, -6, 86);
-      aura.addColorStop(0, "rgba(" + auraCol + ",0.16)");
+      var aura = ctx.createRadialGradient(0, -8, 18, 0, -8, 96);
+      aura.addColorStop(0, "rgba(" + auraCol + ",0.18)");
       aura.addColorStop(1, "rgba(" + auraCol + ",0)");
       ctx.fillStyle = aura;
-      ctx.beginPath(); ctx.arc(0, -6, 86, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, -8, 96, 0, Math.PI * 2); ctx.fill();
     }
-    // v2.3：Lv.7+ 金色太阳能翼板 / Lv.9 能量光翼
+
+    // v2.4.7：船坞同款 9 级皮肤精灵（船坞大图 / 首航礼 / 分享卡 / 飞行画面同一套 SVG）
+    var sp = this._shipSprite(tier);
+    var useSprite = !!(sp && sp.state === "ready" && sp.canvas);
+    var sg = useSprite ? this._shipSpriteGeometry(anchorY) : null;
+
+    // 反推火焰（下方大喷）
+    var thrustPower = (f.thrusting ? 1 : 0) + (f.burst ? 0.9 : 0);
+    this._drawShipThrust(ctx, tier, thrustPower, t, sg);
+
+    // 平移喷口（左移时右侧喷口喷气 → 反作用力向左；右移反之）
+    if (useSprite) {
+      if (f.strafeLeft) this._rcsJet(ctx, 24, -8, -1, t);
+      if (f.strafeRight) this._rcsJet(ctx, -24, -8, 1, t);
+    } else {
+      if (f.strafeLeft) this._rcsJet(ctx, 34, 4, -1, t);
+      if (f.strafeRight) this._rcsJet(ctx, -34, 4, 1, t);
+    }
+
+    if (useSprite) {
+      ctx.drawImage(sp.canvas, sg.dx, sg.dy, sg.dw, sg.dh);
+      this._drawShipLiveFx(ctx, tier, t, sg);
+      // 供测试 / 自检读取：本次绘制的皮肤模式与档位
+      this._shipDrawInfo = { tier: tier, mode: "sprite", dx: sg.dx, dy: sg.dy, dw: sg.dw, dh: sg.dh, w: sp.canvas.width, h: sp.canvas.height };
+    } else {
+      this._drawShipLegacyBody(ctx, tier);
+      this._shipDrawInfo = { tier: tier, mode: "legacy", dx: 0, dy: 0, dw: 0, dh: 0, w: 0, h: 0 };
+    }
+
+    // 稳定器自动阻尼环（松开方向键后自动刹停横向漂移）
+    if (f.damping) {
+      ctx.strokeStyle = "rgba(127,211,255,0.65)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.arc(0, 0, 66, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore(); // 结束飞船 2× 缩放矩阵（v2.4.5）
+
+    // 高度指示线（着陆区上方小标记）：从放大后的船底（精灵脚垫底边 p.y+44）下方 12px 起画，避免线头穿过起落架
+    if (game.phase === "FLYING") {
+      var tele = p.telemetry(game.terrain);
+      ctx.strokeStyle = "rgba(232,238,255,0.22)";
+      ctx.setLineDash([6, 8]);
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y + 56); ctx.lineTo(p.x, game.terrain.groundY(p.x)); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(232,238,255,0.8)";
+      ctx.font = "600 22px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.textAlign = "left";
+      // 高度读数放到喷焰外侧（p.x+40）
+      ctx.fillText(Math.round(tele.height) + " px", p.x + 40, p.y + 96);
+    }
+  };
+
+  // 旧版矢量飞船（精灵未就绪 / 加载失败时的回退画法，保持 v2.4.5 外观不变）
+  Renderer.prototype._drawShipLegacyBody = function (ctx, tier) {
+    // Lv.7+ 金色太阳能翼板 / Lv.9 能量光翼
     if (tier >= 7) {
       var wingW = tier >= 9 ? 34 : 26, wingH = tier >= 9 ? 26 : 18;
       ctx.fillStyle = tier >= 9 ? "rgba(159,230,255,0.55)" : "rgba(255,207,74,0.9)";
@@ -824,54 +1123,6 @@
         ctx.beginPath(); ctx.ellipse(0, -8, 52, 12, -0.25, 0, Math.PI * 2); ctx.stroke();
       }
     }
-    // 反推火焰（下方大喷）
-    var thrustPower = (f.thrusting ? 1 : 0) + (f.burst ? 0.9 : 0);
-    if (thrustPower > 0) {
-      var fl = (52 + 10 * Math.sin(t * 46) + Math.random() * 16) * thrustPower;
-      var fx0 = 0, fy0 = 42;
-      var fg = ctx.createLinearGradient(fx0, fy0, fx0, fy0 + fl);
-      if (tier >= 6) {
-        fg.addColorStop(0, "rgba(255,255,255,0.95)");
-        fg.addColorStop(0.25, "rgba(191,239,255,0.9)");
-        fg.addColorStop(0.65, "rgba(63,168,255,0.6)");
-        fg.addColorStop(1, "rgba(42,107,255,0)");
-      } else {
-        fg.addColorStop(0, "rgba(255,255,255,0.95)");
-        fg.addColorStop(0.25, "rgba(255,213,92,0.9)");
-        fg.addColorStop(0.65, "rgba(255,130,30,0.55)");
-        fg.addColorStop(1, "rgba(255,90,20,0)");
-      }
-      ctx.fillStyle = fg;
-      // v2.4.5：喷口辉光（飞船放大后补一层柔光，推进反馈更通透；Lv.6+ 蓝白 / 低阶暖橙）
-      var engCol = tier >= 6 ? "120,205,255" : "255,176,72";
-      var engW = 46 + 6 * Math.sin(t * 34);
-      var eng = ctx.createRadialGradient(0, 46, 2, 0, 46, 64);
-      eng.addColorStop(0, "rgba(255,255,255,0.8)");
-      eng.addColorStop(0.32, "rgba(" + engCol + ",0.4)");
-      eng.addColorStop(1, "rgba(" + engCol + ",0)");
-      ctx.fillStyle = eng;
-      ctx.beginPath();
-      ctx.ellipse(0, 46, engW * (0.85 + 0.15 * thrustPower), 34 * (0.8 + 0.2 * thrustPower), 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = fg;
-      ctx.beginPath();
-      ctx.moveTo(-17, fy0);
-      ctx.quadraticCurveTo(-9, fy0 + fl * 0.6, 0, fy0 + fl);
-      ctx.quadraticCurveTo(9, fy0 + fl * 0.6, 17, fy0);
-      ctx.closePath();
-      ctx.fill();
-      // 白芯
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.beginPath();
-      ctx.moveTo(-7, fy0);
-      ctx.quadraticCurveTo(-3, fy0 + fl * 0.35, 0, fy0 + fl * 0.62);
-      ctx.quadraticCurveTo(3, fy0 + fl * 0.35, 7, fy0);
-      ctx.closePath();
-      ctx.fill();
-    }
-    // 平移喷口（左移时右侧喷口向右喷气 → 反作用力向左；右移反之）
-    if (f.strafeLeft) this._rcsJet(ctx, 34, 4, -1, t);
-    if (f.strafeRight) this._rcsJet(ctx, -34, 4, 1, t);
 
     // 起落架
     ctx.strokeStyle = "#cfd6e4";
@@ -933,7 +1184,7 @@
     ctx.fillStyle = "rgba(160,210,255,0.75)";
     ctx.beginPath(); ctx.arc(-11.5, -18.5, 2.4, 0, Math.PI * 2); ctx.fill();
 
-    // v2.3：Lv.5+ 深蓝装甲护板 + 金色纹饰
+    // Lv.5+ 深蓝装甲护板 + 金色纹饰
     if (tier >= 5) {
       ctx.fillStyle = "#1c2f66";
       ctx.strokeStyle = "#ffd45c";
@@ -941,7 +1192,7 @@
       roundRect(ctx, -27, -22, 11, 26, 4); ctx.fill(); ctx.stroke();
       roundRect(ctx, 16, -22, 11, 26, 4); ctx.fill(); ctx.stroke();
     }
-    // v2.3：Lv.6+ 青色 LED 灯带
+    // Lv.6+ 青色 LED 灯带
     if (tier >= 6) {
       ctx.strokeStyle = "#5ff3ff";
       ctx.lineWidth = 3;
@@ -956,7 +1207,7 @@
     ctx.strokeStyle = "#cfd6e4";
     ctx.lineWidth = 3;
     if (tier >= 8) {
-      // v2.3：Lv.8+ 雷达碟
+      // Lv.8+ 雷达碟
       ctx.beginPath(); ctx.moveTo(12, -36); ctx.lineTo(18, -58); ctx.stroke();
       ctx.fillStyle = "#c3c9d6";
       ctx.beginPath(); ctx.ellipse(19, -62, 13, 5, -0.25, 0, Math.PI * 2); ctx.fill();
@@ -967,31 +1218,6 @@
       ctx.beginPath(); ctx.moveTo(12, -36); ctx.lineTo(22, -60); ctx.stroke();
       ctx.fillStyle = "#ff5f5f";
       ctx.beginPath(); ctx.arc(22, -61, 4.5, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // 稳定器自动阻尼环（松开方向键后自动刹停横向漂移）
-    if (f.damping) {
-      ctx.strokeStyle = "rgba(127,211,255,0.65)";
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath(); ctx.arc(0, 0, 66, 0, Math.PI * 2); ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    ctx.restore(); // 结束飞船 2× 缩放矩阵（v2.4.5）
-
-    // 高度指示线（着陆区上方小标记）：从放大后的船底（p.y+46）下方 10px 起画，避免线头穿过起落架
-    if (game.phase === "FLYING") {
-      var tele = p.telemetry(game.terrain);
-      ctx.strokeStyle = "rgba(232,238,255,0.22)";
-      ctx.setLineDash([6, 8]);
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(p.x, p.y + 56); ctx.lineTo(p.x, game.terrain.groundY(p.x)); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = "rgba(232,238,255,0.8)";
-      ctx.font = "600 22px 'PingFang SC','Microsoft YaHei',sans-serif";
-      ctx.textAlign = "left";
-      // 高度读数放到喷焰外侧（p.x+40）：2× 飞船的尾焰最长到 p.y+196，原来 +16 会正好压在火焰上
-      ctx.fillText(Math.round(tele.height) + " px", p.x + 40, p.y + 96);
     }
   };
 
