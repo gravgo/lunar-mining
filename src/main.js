@@ -1691,6 +1691,7 @@
       ["落点偏差", Math.round(r.offset) + " px"],
       ["躲过陨石", (r.dodged || 0) + " 颗"]
     ];
+    if (r.targetPlatform && r.targetPlatform.label) cells.push(["着陆平台", r.targetPlatform.label + (r.targetPlatform.oreMult && r.targetPlatform.oreMult !== 1 ? " · 矿石 ×" + r.targetPlatform.oreMult : "")]);
     if ($("result-stats")) {
       $("result-stats").innerHTML = cells.map(function (c) {
         return '<div class="stat-cell"><span>' + c[0] + '</span><b>' + c[1] + '</b></div>';

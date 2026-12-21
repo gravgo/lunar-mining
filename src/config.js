@@ -879,6 +879,13 @@
       "enabled": true,
       "holdMs": 180,
       "pulseThrustRatio": 0.5
+    },
+    "platforms": {
+      "enabled": true,
+      "richWidthRatio": 0.78,
+      "bufferWidthRatio": 1.15,
+      "richOreMult": 1.4,
+      "bufferOreMult": 0.8
     }
   },
   "supply": {

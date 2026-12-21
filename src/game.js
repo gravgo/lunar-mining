@@ -17,6 +17,7 @@
     this.lastZoneChange = null; // v2.4：最近一次自动切矿区 {from,to}
     this.roundGravity = null;   // v2.4.6：本局自然下落重力（按飞船等级 130→194）
     this.roundTier = 1;         // v2.4.6：本局飞船等级 Lv.1~9（决定重力与陨石档位）
+    this.targetPlatformId = "main"; // v3.0 P0 M2：当前选中着陆平台
     this.phase = this.phases.HANGAR;
     this.round = 0;
     this.accum = 0;
@@ -151,6 +152,7 @@
     this.elapsed = 0;
     this._resetInput();
     this.result = null;
+    this.targetPlatformId = "main"; // v3.0 P0 M2：每局回到默认主平台
     // v2.3：空中陨石场（每局按地形种子重建，R 重开换种子 → 换陨石序列）；v2.4.6 按飞船等级 9 档加压（难度以躲陨石为主）
     if (root.Lunar.MeteorField && cfg.meteors && cfg.meteors.enabled !== false) {
       this.meteorField = new root.Lunar.MeteorField(cfg, zone, terrain.seed, this.zoneId, tier);
@@ -267,6 +269,20 @@
     };
   };
 
+  // v3.0 P0 M2：当前目标平台对象（缺省主平台）
+  Game.prototype.targetPlatform = function () {
+    if (!this.terrain) return null;
+    return this.terrain.platformById(this.targetPlatformId) || this.terrain.platforms[0] || this.terrain.safe;
+  };
+  // v3.0 P0 M2：飞行中切换目标平台
+  Game.prototype.selectPlatform = function (id) {
+    var pl = this.terrain ? this.terrain.platformById(id) : null;
+    if (!pl) return { ok: false, code: "unknown_platform" };
+    this.targetPlatformId = pl.id;
+    this._emit("platform_select", { id: pl.id, kind: pl.kind, center: pl.center, width: pl.width, oreMult: pl.oreMult });
+    return { ok: true, platform: pl };
+  };
+
   Game.prototype._zoneText = function (x) {
     var z = this.terrain.zoneAt(x);
     if (z === "pit") return "落入陨石坑";
@@ -280,7 +296,11 @@
     var p = this.physics, params = p.params;
     var vy = Math.abs(p.vy), vx = Math.abs(p.vx);
     var reasons = [];
-    if (!this.terrain.inSafe(p.x)) reasons.push(this._zoneText(p.x));
+    var target = this.targetPlatform();
+    // v3.0 P0 M2：落在任一平台都算着陆接触；落在非目标平台记为偏离目标
+    var landed = this.terrain.platformAt(p.x);
+    if (!landed) reasons.push(this._zoneText(p.x));
+    else if (target && landed.id !== target.id) reasons.push("偏离目标平台");
     if (vy > params.safeMaxVy) reasons.push("垂直速度过大");
     if (vx > params.safeMaxVx) reasons.push("水平速度过大");
     var success = reasons.length === 0;
@@ -336,8 +356,12 @@
     var p = this.physics, sr = this.cfg.starRules || {};
     reasons = reasons || [];
     var vy = Math.abs(p.vy), vx = Math.abs(p.vx);
-    var offset = Math.abs(p.x - this.terrain.safe.center);
-    var halfW = this.terrain.safe.width / 2;
+    // v3.0 P0 M2：偏差与半宽按当前目标平台计算
+    var target = this.targetPlatform();
+    var tCenter = target ? target.center : this.terrain.safe.center;
+    var tHalf = target ? target.width / 2 : this.terrain.safe.width / 2;
+    var offset = Math.abs(p.x - tCenter);
+    var halfW = tHalf;
     var timeout = !success && !collision && reasons.some(function (r) { return String(r).indexOf("任务超时") >= 0; });
     var hitByMeteor = !success && reasons.some(function (r) { return String(r).indexOf("被陨石击中") >= 0; });
     var trigger = !success && collision && collision.meteor;
@@ -373,6 +397,7 @@
       elapsed: this.elapsed, fuelLeft: p.fuel, fuelMax: p.fuelMax,
       vy: p.vy, vx: p.vx, impactSpeed: Math.sqrt(p.vy * p.vy + p.vx * p.vx), offset: offset,
       zone: this.terrain.zoneAt(p.x), x: p.x, y: p.y,
+      targetPlatform: target ? { id: target.id, kind: target.kind, label: target.label, oreMult: target.oreMult, center: target.center, width: target.width } : null,
       round: this.round, zoneId: this.zoneId, zoneName: zone.name || "",
       seed: this.terrain.seed,
       collisionGroundY: collision && collision.groundY != null ? collision.groundY : null,

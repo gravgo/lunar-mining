@@ -308,7 +308,8 @@
   };
 
   // 采矿收益（纯计算，不改状态）：五星倍率 × 钻探机矿石加成；首通 +50%；4★ +1 零件、5★ +2 零件；钻探机加成见 drillPartsBonus
-  Progress.prototype.computeReward = function (zoneId, stars, firstClear) {
+  // v3.0 P0 M2：platformOreMult 为所选平台收益倍率（高产台 >1，缓冲台 <1）
+  Progress.prototype.computeReward = function (zoneId, stars, firstClear, platformOreMult) {
     var cfg = this.cfg, zone = cfg.zones[zoneId];
     if (!zone) return null;
     var e = cfg.economy || { starMult: [1.0, 1.2, 1.45, 1.75, 2.2], firstClearOreMult: 0.5 };
@@ -317,12 +318,13 @@
     var drillPct = (m.drillOrePerLevel || 0.10) * (drillLv - 1);
     var s = Math.max(1, Math.min(5, Math.floor(stars || 1)));
     var mult = e.starMult[s - 1] != null ? e.starMult[s - 1] : 1;
-    var ore = Math.round(zone.baseOre * mult * (1 + drillPct));
-    var firstClearBonus = firstClear ? Math.round(zone.baseOre * (e.firstClearOreMult || 0.5) * (1 + drillPct)) : 0;
+    var platMult = platformOreMult != null ? platformOreMult : 1;
+    var ore = Math.round(zone.baseOre * mult * platMult * (1 + drillPct));
+    var firstClearBonus = firstClear ? Math.round(zone.baseOre * platMult * (e.firstClearOreMult || 0.5) * (1 + drillPct)) : 0;
     var drillParts = this.drillPartsBonus(drillLv);
     var starParts = s >= 5 ? 2 : (s >= 4 ? 1 : 0);
     var parts = (zone.baseParts || 0) + starParts + drillParts;
-    return { ore: ore, firstClearBonus: firstClearBonus, parts: parts, mult: mult, drillPct: drillPct, firstClear: !!firstClear, drillParts: drillParts, starParts: starParts };
+    return { ore: ore, firstClearBonus: firstClearBonus, parts: parts, mult: mult, platMult: platMult, drillPct: drillPct, firstClear: !!firstClear, drillParts: drillParts, starParts: starParts };
   };
 
   // 维修报价：矿区基础维修费 × 船体等级系数 × 损坏系数
@@ -345,7 +347,8 @@
     var rw;
     if (result.success) {
       var first = !this.state.cleared[result.zoneId];
-      var calc = this.computeReward(result.zoneId, result.stars, first);
+      var platMult = result.targetPlatform && result.targetPlatform.oreMult != null ? result.targetPlatform.oreMult : 1;
+      var calc = this.computeReward(result.zoneId, result.stars, first, platMult);
       this.state.ore += calc.ore + calc.firstClearBonus;
       this.state.parts += calc.parts;
       this.state.oreMined += calc.ore + calc.firstClearBonus;

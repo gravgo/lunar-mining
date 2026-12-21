@@ -784,48 +784,66 @@
       ctx.beginPath(); ctx.moveTo(pk.c, pgy - 46); ctx.lineTo(pk.c + 30, pgy - 36); ctx.lineTo(pk.c, pgy - 26); ctx.closePath(); ctx.fill();
     }
 
-    // 安全着陆区
+    // 安全着陆区（v3.0 P0 M2：多平台灰盒绘制；主平台沿用原绿色，高产橙、缓冲蓝）
     var safe = terrain.safe, t = this.time;
     var pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
-    var sy = safe.y;
-    // 光柱
-    var beam = ctx.createLinearGradient(0, sy - 170, 0, sy);
-    beam.addColorStop(0, "rgba(89,240,160,0)");
-    beam.addColorStop(1, "rgba(89,240,160," + (0.16 + 0.10 * pulse) + ")");
-    ctx.fillStyle = beam;
-    ctx.fillRect(safe.x0, sy - 170, safe.width, 170);
-    // 平台底座
-    ctx.fillStyle = "rgba(89,240,160,0.30)";
-    roundRect(ctx, safe.x0, sy - 4, safe.width, 16, 8);
-    ctx.fill();
-    ctx.strokeStyle = C.safe;
-    ctx.lineWidth = 3;
-    roundRect(ctx, safe.x0, sy - 4, safe.width, 16, 8);
-    ctx.stroke();
-    // 中心脉冲环
-    var pr = 26 + pulse * 26;
-    ctx.strokeStyle = "rgba(89,240,160," + (0.9 - pulse * 0.6) + ")";
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.ellipse(safe.center, sy + 4, pr * 1.5, pr * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
-    // 信标杆
-    for (var b = 0; b < 2; b++) {
-      var bx = b === 0 ? safe.x0 + 6 : safe.x1 - 6;
-      ctx.strokeStyle = "rgba(89,240,160,0.9)";
-      ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.moveTo(bx, sy); ctx.lineTo(bx, sy - 48); ctx.stroke();
-      ctx.fillStyle = C.safe;
-      ctx.globalAlpha = 0.5 + 0.5 * pulse;
-      ctx.beginPath(); ctx.arc(bx, sy - 52, 8, 0, Math.PI * 2); ctx.fill();
+    var platforms = terrain.platforms || [{ id: "main", kind: "main", center: safe.center, x0: safe.x0, x1: safe.x1, width: safe.width, y: safe.y, oreMult: 1, label: "标准台" }];
+    var targetId = game.targetPlatformId || "main";
+    var PLAT_STYLE = {
+      main:   { fill: "rgba(89,240,160,0.30)", line: C.safe, beam: "rgba(89,240,160,", label: "着陆区" },
+      rich:   { fill: "rgba(255,179,71,0.26)", line: C.amber, beam: "rgba(255,179,71,", label: "高产台" },
+      buffer: { fill: "rgba(127,211,255,0.24)", line: C.cyan, beam: "rgba(127,211,255,", label: "缓冲台" }
+    };
+    for (var pi = 0; pi < platforms.length; pi++) {
+      var pl = platforms[pi], st = PLAT_STYLE[pl.kind] || PLAT_STYLE.main;
+      var sy = pl.y, isTarget = pl.id === targetId;
+      var alpha = isTarget ? 1 : 0.55;
+      // 光柱
+      var beam = ctx.createLinearGradient(0, sy - 170, 0, sy);
+      beam.addColorStop(0, st.beam + "0)");
+      beam.addColorStop(1, st.beam + (0.16 * alpha + 0.10 * pulse * alpha) + ")");
+      ctx.fillStyle = beam;
+      ctx.fillRect(pl.x0, sy - 170, pl.width, 170);
+      // 平台底座
+      ctx.fillStyle = st.fill;
+      roundRect(ctx, pl.x0, sy - 4, pl.width, 16, 8);
+      ctx.fill();
+      ctx.strokeStyle = st.line;
+      ctx.lineWidth = isTarget ? 3.5 : 2;
+      roundRect(ctx, pl.x0, sy - 4, pl.width, 16, 8);
+      ctx.stroke();
+      // 标签
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = st.line;
+      ctx.font = "800 26px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(st.label, pl.center, sy - 104);
+      if (pl.kind !== "main") {
+        ctx.font = "600 17px 'PingFang SC','Microsoft YaHei',sans-serif";
+        ctx.fillStyle = st.beam + "0.85)";
+        ctx.fillText("矿石 ×" + pl.oreMult, pl.center, sy - 72);
+      }
       ctx.globalAlpha = 1;
+      // 目标平台：白色高亮描边 + 预告虚线
+      if (isTarget) {
+        ctx.strokeStyle = "rgba(255,255,255,0.9)";
+        ctx.lineWidth = 2;
+        roundRect(ctx, pl.x0 - 3, sy - 7, pl.width + 6, 22, 9);
+        ctx.stroke();
+        if (game.phase === "FLYING" || game.phase === "COUNTDOWN") {
+          ctx.save();
+          ctx.setLineDash([10, 10]);
+          ctx.strokeStyle = "rgba(255,255,255,0.35)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(game.physics.x, game.physics.y + 24);
+          ctx.lineTo(pl.center, sy - 10);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
     }
-    ctx.fillStyle = C.safe;
-    ctx.font = "800 30px 'PingFang SC','Microsoft YaHei',sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText("着 陆 区", safe.center, sy - 110);
-    ctx.font = "600 18px 'PingFang SC','Microsoft YaHei',sans-serif";
-    ctx.fillStyle = "rgba(89,240,160,0.8)";
-    ctx.fillText("垂速≤" + Math.round(game.physics.params.safeMaxVy) + " · 横速≤" + Math.round(game.physics.params.safeMaxVx), safe.center, sy - 74);
   };
 
 // ---------- 绘制：飞船 ----------
