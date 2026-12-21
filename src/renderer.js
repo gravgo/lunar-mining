@@ -111,6 +111,10 @@
     // v2.4.7：飞行皮肤精灵缓存（船坞同款 ShipArt SVG → 离屏 canvas）+ 最近一次 _drawShip 的绘制信息（测试/自检用）
     this._shipSprites = {};
     this._shipDrawInfo = null;
+    // v2.4.8：动态太空背景「空间站看地球」（spaceBg.js 程序化银河星空 + 缓慢自转地球 + 空间站前景）
+    this.spaceBg = null;
+    this.spaceBgFailed = false;
+    this._initSpaceBg();
     this.resize();
     this._preloadShipSprites();
   }
@@ -553,7 +557,31 @@
   };
 
   // ---------- 绘制：背景 ----------
+  // v2.4.8：优先使用 spaceBg.js 的动态太空背景（空间站看地球）；模块缺失或初始化失败则回退旧版静态星空
+  Renderer.prototype._initSpaceBg = function () {
+    if (this.spaceBg || this.spaceBgFailed) return this.spaceBg;
+    if (!root.Lunar || typeof root.Lunar.SpaceBg !== "function") { this.spaceBgFailed = true; return null; }
+    try {
+      this.spaceBg = new root.Lunar.SpaceBg({ width: W, height: H });
+      if (this.spaceBg && this.spaceBg.isReady && !this.spaceBg.isReady()) { this.spaceBgFailed = true; this.spaceBg = null; }
+    } catch (e) {
+      this.spaceBgFailed = true;
+      this.spaceBg = null;
+    }
+    return this.spaceBg;
+  };
+
   Renderer.prototype._drawBackground = function (game) {
+    var bg = this._initSpaceBg();
+    if (bg) {
+      // 减少动态效果偏好：定格在 t=0 的静止画面
+      var bgT = this.reducedMotion ? 0 : this.time;
+      if (bg.draw(this.ctx, bgT)) return;
+    }
+    this._drawBackgroundLegacy(game);
+  };
+
+  Renderer.prototype._drawBackgroundLegacy = function (game) {
     var ctx = this.ctx, t = this.time;
     var g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, C.bgTop);
