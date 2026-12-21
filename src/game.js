@@ -36,6 +36,8 @@
     this.successStreak = 0;  // 连续成功次数：失败 / R 重开清零，3 的倍数触发连击彩蛋
     this._lastPick = {};     // 每个文案池上一次抽到的句子（避免连续重复）
     this.meteorField = null; // v2.3：本局陨石场（每局按地形种子重建）
+    // v3.0 P0 M3：过程高光累计（局内即时数据，不写存档）
+    this.highlights = { nearMiss: 0, onTarget: false, fuelSaver: false, fast: false, flawless: true, pushMs: 0, onTargetMs: 0 };
   }
 
   Game.prototype._resetInput = function () {
@@ -153,6 +155,8 @@
     this._resetInput();
     this.result = null;
     this.targetPlatformId = "main"; // v3.0 P0 M2：每局回到默认主平台
+    // v3.0 P0 M3：重置过程高光
+    this.highlights = { nearMiss: 0, onTarget: false, fuelSaver: false, fast: false, flawless: true, pushMs: 0, onTargetMs: 0 };
     // v2.3：空中陨石场（每局按地形种子重建，R 重开换种子 → 换陨石序列）；v2.4.6 按飞船等级 9 档加压（难度以躲陨石为主）
     if (root.Lunar.MeteorField && cfg.meteors && cfg.meteors.enabled !== false) {
       this.meteorField = new root.Lunar.MeteorField(cfg, zone, terrain.seed, this.zoneId, tier);
@@ -380,6 +384,15 @@
       else stars = 1;
       starGap = this._starGap(stars, vy, vx, offset, halfW, p.fuel);
     }
+    // v3.0 P0 M3：结算时收口省油 / 快落 / 无伤高光
+    var hlCfg = ((this.cfg.graybox || {}).highlights) || {};
+    var hlOn = this.cfg.graybox && this.cfg.graybox.enabled !== false && hlCfg.enabled !== false;
+    var hl = this.highlights;
+    if (hlOn) {
+      var pushRatio = this.elapsed > 0 ? hl.pushMs / 1000 / this.elapsed : 1;
+      hl.fuelSaver = success && (p.fuel >= (sr.five && sr.five.minFuel ? sr.five.minFuel : 15) || pushRatio <= (hlCfg.pushTimeRatio != null ? hlCfg.pushTimeRatio : 0.35));
+      hl.fast = success && this.elapsed <= this.timeLimit() * (hlCfg.fastTimeMult != null ? hlCfg.fastTimeMult : 0.8);
+    }
     var zone = this.zone() || {};
     var damage = success ? null : this._assessDamage(timeout, hitByMeteor, vy, vx);
     this.result = {
@@ -398,6 +411,7 @@
       vy: p.vy, vx: p.vx, impactSpeed: Math.sqrt(p.vy * p.vy + p.vx * p.vx), offset: offset,
       zone: this.terrain.zoneAt(p.x), x: p.x, y: p.y,
       targetPlatform: target ? { id: target.id, kind: target.kind, label: target.label, oreMult: target.oreMult, center: target.center, width: target.width } : null,
+      highlights: hlOn ? { nearMiss: hl.nearMiss, onTarget: hl.onTarget, fuelSaver: hl.fuelSaver, fast: hl.fast, flawless: hl.flawless } : null,
       round: this.round, zoneId: this.zoneId, zoneName: zone.name || "",
       seed: this.terrain.seed,
       collisionGroundY: collision && collision.groundY != null ? collision.groundY : null,
@@ -431,6 +445,9 @@
     if (this.phase !== this.phases.FLYING) return;
 
     this.elapsed += dt;
+    // v3.0 P0 M3：高光配置
+    var hlCfg = ((this.cfg.graybox || {}).highlights) || {};
+    var hlOn = this.cfg.graybox && this.cfg.graybox.enabled !== false && hlCfg.enabled !== false;
     // v2.4 近月精控：离月面 ≤ nearGroundHeight 时，主推/侧推输出 ×(1−P)，并附加近月横向阻尼
     var gp = this.physics.params;
     var groundY = this.terrain.groundY(this.physics.x);
@@ -440,6 +457,24 @@
     var stepMods = near ? { thrustScale: 1 - gp.nearGroundPrecision, strafeScale: 1 - gp.nearGroundPrecision, dampAdd: gp.nearGroundDamp || 0 } : {};
     this.physics.step(dt, this.input, stepMods);
 
+    // v3.0 P0 M3：主推时长累计（省油判定用）
+    if (hlOn && this.input.thrust) this.highlights.pushMs += dt * 1000;
+
+    // v3.0 P0 M3：准星高光——近月段持续对准目标平台中心
+    if (hlOn && near) {
+      var tgt = this.targetPlatform();
+      if (tgt) {
+        var off = Math.abs(this.physics.x - tgt.center);
+        var onTarget = off <= (tgt.width / 2) * (hlCfg.onTargetRatio != null ? hlCfg.onTargetRatio : 0.25);
+        if (onTarget) {
+          this.highlights.onTargetMs += dt * 1000;
+          if (this.highlights.onTargetMs >= (hlCfg.onTargetMs != null ? hlCfg.onTargetMs : 400)) this.highlights.onTarget = true;
+        } else {
+          this.highlights.onTargetMs = 0;
+        }
+      }
+    }
+
     // v2.3：先步进陨石（预警 / 下落 / 碰撞），再判定着陆碰撞
     if (this.meteorField) {
       var mr = this.meteorField.step(dt, this.physics, this.terrain);
@@ -448,10 +483,12 @@
       for (li = 0; li < mr.landed.length; li++) this._emit("meteor_land", mr.landed[li]);
       if (mr.dodgedEvents && mr.dodgedEvents.length) {
         for (var di = 0; di < mr.dodgedEvents.length; di++) {
+          if (hlOn && mr.dodgedEvents[di].nearMiss) this.highlights.nearMiss = this.meteorField.nearMiss;
           this._emit("meteor_dodge", { id: mr.dodgedEvents[di].id, nearMiss: mr.dodgedEvents[di].nearMiss, dodged: this.meteorField.dodged, nearMissTotal: this.meteorField.nearMiss });
         }
       }
       if (mr.hit) {
+        this.highlights.flawless = false;
         this._emit("meteor_hit", mr.hit);
         var hx = this.physics.x, hy = this.physics.y;
         this._finish(false, ["被陨石击中"], { groundY: this.terrain.groundY(hx), x: hx, y: hy, meteor: true, meteorX: mr.hit.x, meteorY: mr.hit.y });
@@ -460,7 +497,12 @@
     }
 
     var col = this.physics.checkCollision(this.terrain);
-    if (col) { this._judgeLanding(col); return; }
+    if (col) {
+      // v3.0 P0 M3：擦碰地形即非无伤
+      if (col.terrain && this.terrain.platformAt(this.physics.x) == null) this.highlights.flawless = false;
+      this._judgeLanding(col);
+      return;
+    }
 
     if (this.elapsed >= this.timeLimit()) {
       this._finish(false, ["任务超时，燃料即将耗尽"], null);

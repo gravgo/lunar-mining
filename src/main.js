@@ -1698,6 +1698,27 @@
       }).join("");
     }
 
+    // v3.0 P0 M3：本局高光行（擦肩 / 准星 / 省油 / 快落 / 无伤）
+    var hlEl = $("result-highlights");
+    if (hlEl) {
+      var hl = r.highlights;
+      var tags = [];
+      if (hl) {
+        if (hl.nearMiss > 0) tags.push("💨 擦肩 ×" + hl.nearMiss);
+        if (hl.onTarget) tags.push("🎯 准星");
+        if (hl.fuelSaver) tags.push("⛽ 省油");
+        if (hl.fast) tags.push("⚡ 快落");
+        if (hl.flawless && r.success) tags.push("✨ 无伤");
+      }
+      if (tags.length) {
+        hlEl.classList.remove("hidden");
+        hlEl.innerHTML = '<span class="hl-label">本局高光</span>' + tags.map(function (t) { return '<span class="hl-tag">' + esc(t) + "</span>"; }).join("");
+      } else {
+        hlEl.classList.add("hidden");
+        hlEl.innerHTML = "";
+      }
+    }
+
     var rankEl = $("result-rank");
     if (rankEl) {
       var lr = ui.lastRank;

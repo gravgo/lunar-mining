@@ -886,6 +886,14 @@
       "bufferWidthRatio": 1.15,
       "richOreMult": 1.4,
       "bufferOreMult": 0.8
+    },
+    "highlights": {
+      "enabled": true,
+      "onTargetRatio": 0.25,
+      "onTargetMs": 400,
+      "pushTimeRatio": 0.35,
+      "fastTimeMult": 0.8,
+      "nearMissOrePer": 0
     }
   },
   "supply": {
