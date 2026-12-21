@@ -1063,7 +1063,7 @@
     var layer = $("ui-layer") || document.body;
     var ov = document.createElement("div");
     ov.className = "img-preview-overlay";
-    ov.innerHTML = '<div class="ipo-tip">长按图片保存到相册</div><img alt="分享图" src="' + url + '" /><div class="ipo-actions"><button class="btn primary" type="button" data-ipo-ok>✅ 我保存好了 · 收下补给</button><button class="btn" type="button" data-ipo-cancel>取消</button></div><div class="ipo-sub">保存图片后，也可点「复制文案」再回到 App 发布</div>';
+    ov.innerHTML = '<div class="ipo-tip">长按图片保存到相册</div><img alt="分享图" src="' + url + '" /><div class="ipo-actions"><button class="btn primary" type="button" data-ipo-ok>✅ 我保存好了 · 收下补给</button><button class="btn" type="button" data-ipo-cancel>↩ 返回游戏</button></div><div class="ipo-sub">长按保存图片后，点「我保存好了」领补给；不想保存了点「返回游戏」即可关闭</div>';
     layer.appendChild(ov);
     ov.addEventListener("click", function (ev) {
       var t = ev.target;
@@ -1098,7 +1098,16 @@
     try { cv.toBlob ? null : null; } catch (err2) { /* ignore */ }
     window.Lunar.ShareCard.blobOf(cv).then(function (blob) {
       if (!blob) { setShareHint("图片生成失败"); return; }
-      if (e.inApp) { showImagePreviewOverlay(URL.createObjectURL(blob)); return; }
+      if (e.inApp) {
+        // 微信/抖音/微博/QQ 内置浏览器：转成 dataURL 再给长按保存（blob 链接在部分内置浏览器里长按无法保存）
+        try {
+          var fr = new FileReader();
+          fr.onload = function () { showImagePreviewOverlay(String(fr.result || "")); };
+          fr.onerror = function () { showImagePreviewOverlay(URL.createObjectURL(blob)); };
+          fr.readAsDataURL(blob);
+        } catch (err3) { showImagePreviewOverlay(URL.createObjectURL(blob)); }
+        return;
+      }
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url; a.download = fname;
@@ -1190,7 +1199,7 @@
     if ($("supply-modal-title")) $("supply-modal-title").textContent = "📦 补给舱已送达！";
     if ($("supply-tip")) $("supply-tip").textContent = "👆 点击补给舱开启！";
     var skip = $("btn-supply-skip");
-    if (skip) skip.style.display = "none";
+    if (skip) { skip.style.display = ""; skip.textContent = "✕ 关闭"; }
     sound.supplyLand();
   }
   function supplySkip() {
@@ -1225,7 +1234,7 @@
     sound.supplyOpen();
     if ($("supply-modal-title")) $("supply-modal-title").textContent = "🎉 补给舱开启！";
     if ($("supply-tip")) $("supply-tip").textContent = "奖励入账：";
-    var skip = $("btn-supply-skip"); if (skip) skip.style.display = "none";
+    var skip = $("btn-supply-skip"); if (skip) { skip.style.display = ""; skip.textContent = "✕ 关闭"; }
     var lines = [];
     lines.push({ ico: "◆", cls: "", html: "矿石 +" + res.ore });
     if (res.part) lines.push({ ico: "✦", cls: "", html: "月核零件 +1" });
@@ -1768,7 +1777,7 @@
     if (top === "modal-ai-confirm") { $("modal-ai-confirm").classList.add("hidden"); return true; }
     if (top === "modal-supply") {
       var su = ui.supply;
-      if (su && su.opened) closeSupplyModal(); else supplySkip();
+      if (su && (su.opened || su.stage === "ready")) closeSupplyModal(); else supplySkip();
       return true;
     }
     if (top === "modal-ceremony") {
@@ -1959,7 +1968,12 @@
     if (su.stage === "ready") { sound.ensure(); doSupplyOpen(); }
     else if (su.stage === "fly" || su.stage === "land") supplySkip();
   });
-  if ($("btn-supply-skip")) $("btn-supply-skip").addEventListener("click", function () { sound.blip(); supplySkip(); });
+  if ($("btn-supply-skip")) $("btn-supply-skip").addEventListener("click", function () {
+    sound.blip();
+    var su = ui.supply;
+    if (su && (su.stage === "fly" || su.stage === "land")) supplySkip();
+    else closeSupplyModal();
+  });
   if ($("btn-supply-close")) $("btn-supply-close").addEventListener("click", function () { sound.blip(); closeSupplyModal(); });
   if ($("btn-supply-again")) $("btn-supply-again").addEventListener("click", function () {
     sound.blip(); closeSupplyModal();
