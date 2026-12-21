@@ -1,5 +1,5 @@
 // 登陆月球 v2.4 · 飞船 9 级外观：部件 Lv.1~9（评分 6~54），9 档外观逐级加细节与炫目特效
-// 纯 SVG 字符串生成（无 DOM），船坞大图 / 首航礼 / 分享卡 / 飞行中共用；外观与碰撞体解耦（碰撞判定不变）
+// 9 档外观：1~9 级全部走内联 WebP 精灵（RASTER_SHIPS），船坞大图 / 首航礼 / 分享卡 / 飞行中共用；外观与碰撞体解耦（碰撞判定不变）
 // opts: { detail: true(默认，加金属高光/接缝/铆钉/编号/警示灯/喷口内焰/徽标/划痕；false 返回简版), animate: true(默认，逐级特效动画),
 //         flight: false(默认)。true = 飞行精灵模式（v2.4.7）：加框 viewBox 252×322 防裁切、强制静态（忽略 animate）、去掉静态火焰（飞行中由 Canvas 实时喷焰） }
 // ShipArt.flightBox = { x, y, w, h, anchorX, anchorY }：飞行精灵 viewBox 与脚垫底边锚点，renderer.js 用它对位
@@ -32,10 +32,19 @@
   }
   function clampTier(t) { t = Math.floor(Number(t) || 1); return Math.max(1, Math.min(9, t)); }
 
-  // PNG 内联精灵样板（Lv.7 聚变原型舱）：box 为图框在 viewBox 坐标中的位置，锚点与 flightBox 一致 (110,279)
-  // 飞行精灵 SVG 作为 Image 光栅化时禁止外部图片引用，PNG 以 base64 data URI 存于 ShipImgData（见 shipImgData.js）
+  // 内联精灵（WebP，保留透明通道）：box 为图框在 viewBox 坐标中的位置，锚点与 flightBox 一致 (110,279)
+  // 飞行精灵 SVG 作为 Image 光栅化时禁止外部图片引用，图片以 base64 data URI 存于 ShipImgData（见 shipImgData.js）
+  // 图框由 tools/ship_assets.cjs 按各级 alpha 轮廓自动标定。
   var RASTER_SHIPS = {
-    7: { box: { x: -3.9, y: 26.3, w: 228.1, h: 292.4 } }
+    1: { box: { x: -3.9, y: -9.8, w: 228.2, h: 292.4 } },
+    2: { box: { x: -3.7, y: -12.1, w: 228.2, h: 292.4 } },
+    3: { box: { x: -3.4, y: -13.0, w: 228.2, h: 292.4 } },
+    4: { box: { x: -2.8, y: -10.3, w: 228.2, h: 292.4 } },
+    5: { box: { x: -3.7, y: -10.7, w: 228.2, h: 292.4 } },
+    6: { box: { x: -3.9, y: -9.8, w: 228.2, h: 292.4 } },
+    7: { box: { x: -3.9, y: 27.2, w: 228.2, h: 292.4 } },
+    8: { box: { x: -3.9, y: -7.6, w: 228.2, h: 292.4 } },
+    9: { box: { x: -3.4, y: -13.0, w: 228.2, h: 292.4 } }
   };
   function isRasterTier(t) { return Object.prototype.hasOwnProperty.call(RASTER_SHIPS, clampTier(t)); }
   function rasterData(t) {
@@ -337,7 +346,7 @@
   function heightScale(tier) { return +(1 + FLIGHT_HEIGHT_STEP * (clampTier(tier) - 1)).toFixed(4); }
   function flightTopWall(tier) { return FLIGHT_BASE_WALL + FLIGHT_BASE_PX * heightScale(tier); }
 
-  // PNG 内联精灵分支：输出自带 <image> 的极简 SVG（data URI 自包含，可被 Image 光栅化）
+  // WebP 内联精灵分支：输出自带 <image> 的极简 SVG（data URI 自包含，可被 Image 光栅化）
   function rasterSvg(tier, opts, vb, w, h) {
     var meta = RASTER_SHIPS[tier], b = meta.box, src = rasterData(tier);
     var flight = !!opts.flight, big = !!opts.big;

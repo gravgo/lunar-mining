@@ -1,4 +1,4 @@
-// 登陆月球 v2.3 五项新功能版 · Canvas 渲染层：深空背景、月球地形、着陆区、9 级飞船外观（v2.4.7 起飞行画面直接复用船坞 ShipArt SVG 皮肤精灵）、陨石与预警、粒子特效（含失败增强特效）、HUD 仪表、全屏金句贴纸闪字（Canvas 绘制，不遮挡 DOM 结算卡）
+// 登陆月球 v2.3 五项新功能版 · Canvas 渲染层：深空背景、月球地形、着陆区、9 级飞船外观（内联 WebP 精灵，船坞与飞行共用）、陨石与预警、粒子特效（含失败增强特效）、HUD 仪表、全屏金句贴纸闪字（Canvas 绘制，不遮挡 DOM 结算卡）
 (function (root) {
   "use strict";
   var W = 1080, H = 1920;
@@ -1123,12 +1123,15 @@
     var topOff = shipTopOffAt(tier, anchorY); // 船顶墨线相对 p.y 的上移量：Lv.1=172、Lv.2=236.8 … Lv.9=690.4
     this._shipTopOff = topOff;
     this._shipHeightScale = hF;
+    // 内联精灵：身高比例已烘焙进图，不再叠 hF 纵向拉伸（避免二级拉长变瘦长）
+    var SAst = root.Lunar && root.Lunar.ShipArt;
+    var rasterTier = !!(SAst && SAst.isRasterTier && SAst.isRasterTier(tier));
     ctx.save();
     ctx.translate(p.x, p.y + anchorY); // 锚点：底部触地面
     ctx.rotate(p.tilt || 0);           // 仅视觉倾斜（±5°），物理姿态恒垂直
     ctx.scale(SHIP_SCALE, SHIP_SCALE);
     ctx.translate(0, -anchorY);        // 之后沿用原 1× 本地坐标书写，自动 2× 放大
-    if (hF !== 1) {
+    if (hF !== 1 && !rasterTier) {
       ctx.translate(0, anchorY);       // 以脚垫线为锚纵向拉伸：脚垫不动，船顶向上长高
       ctx.scale(1, hF);
       ctx.translate(0, -anchorY);
