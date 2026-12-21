@@ -54,13 +54,16 @@
     f.thrusting = f.strafeLeft = f.strafeRight = f.damping = f.autoSteady = f.burst = f.noFuel = false;
 
     var hasFuel = this.fuel > 0;
-    var damping = p.strafeDamp || 0;
+    // v2.4 近月精控：步进时可注入推力/侧推缩放（<1 更柔和）与额外阻尼
+    var thrustScale = mods.thrustScale != null ? mods.thrustScale : 1;
+    var strafeScale = mods.strafeScale != null ? mods.strafeScale : 1;
+    var damping = (p.strafeDamp || 0) + (mods.dampAdd || 0);
 
     // 主推进：竖直向上（主推不改变横向速度）
     if (inp.thrust) {
       if (hasFuel) {
         f.thrusting = true;
-        ay -= p.thrust;
+        ay -= p.thrust * thrustScale;
         this._spend(p.fuelPushPerSec * dt);
       } else {
         f.noFuel = true;
@@ -71,7 +74,7 @@
     if (inp.strafe !== 0) {
       if (hasFuel) {
         if (inp.strafe < 0) f.strafeLeft = true; else f.strafeRight = true;
-        ax += inp.strafe * p.strafeAccel;
+        ax += inp.strafe * p.strafeAccel * strafeScale;
         this._spend(p.fuelStrafePerSec * dt);
       } else {
         f.noFuel = true;

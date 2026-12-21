@@ -1302,6 +1302,7 @@
     var ctx = this.ctx, t = this.time, p = game.physics, tele = game.telemetry();
     var zone = game.zone() || {};
     var cfg = game.cfg.physics;
+    var lim = (game.timeLimit ? game.timeLimit() : cfg.timeLimit) || cfg.timeLimit;
 
     // 顶部栏
     var tg = ctx.createLinearGradient(0, 0, 0, 156);
@@ -1323,16 +1324,17 @@
     ctx.fillStyle = C.ink;
     ctx.font = "800 34px 'PingFang SC','Microsoft YaHei',sans-serif";
     var shownTime = game.result ? game.result.elapsed : (game.phase === "FLYING" || game.phase === "COUNTDOWN" ? game.elapsed : 0);
-    var remain = Math.max(0, cfg.timeLimit - shownTime);
-    ctx.fillStyle = remain < 10 ? C.red : C.ink;
+    var limit = (game.timeLimit ? game.timeLimit() : cfg.timeLimit) || cfg.timeLimit;
+    var remain = Math.max(0, limit - shownTime);
+    ctx.fillStyle = remain <= 10 ? C.red : C.ink;
     ctx.fillText("剩余 " + remain.toFixed(1) + "s", 1040, 68);
     ctx.fillStyle = C.inkDim;
     ctx.font = "600 21px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText((zone.name || "矿区") + " · " + (zone.tier || 1) + " 级矿区", 1040, 104);
     ctx.fillStyle = "rgba(120,160,255,0.18)";
     roundRect(ctx, 760, 118, 280, 8, 4); ctx.fill();
-    ctx.fillStyle = remain < 10 ? C.red : C.gold;
-    roundRect(ctx, 760, 118, 280 * Math.max(0.02, remain / cfg.timeLimit), 8, 4); ctx.fill();
+    ctx.fillStyle = remain <= 10 ? C.red : C.gold;
+    roundRect(ctx, 760, 118, 280 * Math.max(0.02, remain / limit), 8, 4); ctx.fill();
 
     // 事件提示流
     ctx.textAlign = "left";
@@ -1369,8 +1371,8 @@
       ctx.textBaseline = "alphabetic";
     }
 
-    // 右侧矿区目标面板
-    var vx = 746, vy = 250, vw = 300, vh = 274;
+    // 右侧矿区目标面板（v2.4 五星）
+    var vx = 746, vy = 250, vw = 300, vh = 312;
     ctx.fillStyle = C.panel;
     roundRect(ctx, vx, vy, vw, vh, 18); ctx.fill();
     ctx.strokeStyle = C.panelBorder;
@@ -1383,12 +1385,13 @@
     ctx.textAlign = "right";
     ctx.fillStyle = C.cyan;
     ctx.font = "700 20px 'PingFang SC','Microsoft YaHei',sans-serif";
-    ctx.fillText("3 星拿满收益", vx + vw - 20, vy + 36);
+    ctx.fillText("五星 ×2.2", vx + vw - 20, vy + 36);
     var rows = [
       ["着陆区宽", (zone.safeWidth || 140) + " px", C.ink],
       ["矿区重力", (zone.gravity || cfg.gravity) + " px/s²", C.ink],
-      ["基础矿石", "★" + (zone.baseOre || 0) + " · ★★★ ×1.6", C.gold],
-      ["月核零件", (zone.baseParts || 0) > 0 ? "★" + zone.baseParts + " · ★★★ +1" : "★★★ 才掉落", (zone.baseParts || 0) > 0 ? C.cyan : C.inkDim],
+      ["基础矿石", "★" + (zone.baseOre || 0) + " · 5★ ×2.2", C.gold],
+      ["月核零件", (zone.baseParts || 0) > 0 ? "★" + zone.baseParts + " · 4★+1 / 5★+2" : "4★ / 5★ 掉落 +1/+2", C.cyan],
+      ["五星门槛", "垂≤28 横≤18 余油≥15L", C.gold],
       ["躲过陨石", (game.meteorField ? game.meteorField.dodged : 0) + " 颗", C.cyan]
     ];
     for (var r = 0; r < rows.length; r++) {
@@ -1414,23 +1417,62 @@
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(24, py0); ctx.lineTo(W - 24, py0); ctx.stroke();
 
+    // 燃料面板（v2.4：x.x / xx L + 300×18 圆角刻度条 25% 刻度 + 阈值变色）
     var fuelRatio = Math.max(0, Math.min(1, tele.fuel / tele.fuelMax));
     var fuelColor = fuelRatio > 0.35 ? C.green : (fuelRatio > 0.15 ? C.yellow : C.red);
+    var blink = fuelRatio < 0.15 ? (0.55 + 0.45 * Math.sin(t * 12)) : 1;
     ctx.textAlign = "left";
     ctx.fillStyle = C.inkDim;
     ctx.font = "600 21px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("燃料", 34, py0 + 44);
+    ctx.globalAlpha = blink;
     ctx.fillStyle = fuelColor;
     ctx.font = "800 38px 'PingFang SC','Microsoft YaHei',sans-serif";
-    var fuelTxt = Math.round(tele.fuel) + "";
+    var fuelTxt = tele.fuel.toFixed(1);
     ctx.fillText(fuelTxt, 34, py0 + 94);
+    var fuelNumW = ctx.measureText(fuelTxt).width;
     ctx.fillStyle = C.inkFaint;
-    ctx.font = "600 20px 'PingFang SC','Microsoft YaHei',sans-serif";
-    ctx.fillText("/ " + Math.round(tele.fuelMax), 34 + ctx.measureText(fuelTxt).width + 22, py0 + 94);
-    ctx.fillStyle = "rgba(120,150,220,0.2)";
-    roundRect(ctx, 34, py0 + 110, 220, 14, 7); ctx.fill();
+    ctx.font = "600 22px 'PingFang SC','Microsoft YaHei',sans-serif";
+    ctx.fillText("/ " + Math.round(tele.fuelMax) + " L", 34 + fuelNumW + 12, py0 + 94);
+    ctx.globalAlpha = 1;
+    // 燃料条 300×18 圆角 + 25% 刻度
+    var fbX = 34, fbY = py0 + 108, fbW = 300, fbH = 18;
+    ctx.fillStyle = "rgba(120,150,220,0.20)";
+    roundRect(ctx, fbX, fbY, fbW, fbH, 9); ctx.fill();
+    ctx.globalAlpha = blink;
     ctx.fillStyle = fuelColor;
-    roundRect(ctx, 34, py0 + 110, Math.max(4, 220 * fuelRatio), 14, 7); ctx.fill();
+    roundRect(ctx, fbX, fbY, Math.max(6, fbW * fuelRatio), fbH, 9); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "rgba(6,10,24,0.75)";
+    ctx.lineWidth = 2;
+    for (var q = 1; q <= 3; q++) {
+      var qx = fbX + fbW * (q * 0.25);
+      ctx.beginPath(); ctx.moveTo(qx, fbY + 2); ctx.lineTo(qx, fbY + fbH - 2); ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(160,190,255,0.28)"; ctx.lineWidth = 1.5;
+    roundRect(ctx, fbX, fbY, fbW, fbH, 9); ctx.stroke();
+    // <15%：闪烁 + 「⛽ 燃料不足」标签
+    if (fuelRatio < 0.15) {
+      ctx.globalAlpha = blink;
+      var tagW = 196, tagH = 40, tagX = 346, tagY = fbY - 12;
+      ctx.fillStyle = "rgba(120,10,20,0.88)";
+      roundRect(ctx, tagX, tagY, tagW, tagH, 12); ctx.fill();
+      ctx.strokeStyle = C.red; ctx.lineWidth = 2;
+      roundRect(ctx, tagX, tagY, tagW, tagH, 12); ctx.stroke();
+      ctx.fillStyle = "#ffd7d7";
+      ctx.font = "900 24px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("⛽ 燃料不足", tagX + tagW / 2, tagY + tagH / 2 + 1);
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      ctx.globalAlpha = 1;
+    }
+    // 近月精控提示（Lv.1 不显示）
+    if (game.nearGroundActive && p.params.nearGroundPrecision > 0) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = C.cyan;
+      ctx.font = "800 22px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.fillText("🎯 近月精控 −" + Math.round(p.params.nearGroundPrecision * 100) + "% 输出 · 更好控了", 34, py0 + 158);
+    }
 
     function cell(x, label, value, unit, ok, colorOverride) {
       var col = colorOverride || (ok ? C.green : C.red);
@@ -1471,6 +1513,77 @@
     ctx.fillStyle = C.inkFaint;
     ctx.font = "500 16px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("状态灯", 1040, py0 + 134);
+
+    // ---------- v2.4 进入飞行 1.5s 任务简报条 ----------
+    if (game.phase === "FLYING" && game.elapsed < 1.5) {
+      var ba = game.elapsed < 1.15 ? 1 : Math.max(0, (1.5 - game.elapsed) / 0.35);
+      var tierNow = (game.progress && game.progress.shipTier) ? game.progress.shipTier() : 1;
+      var shipNm = (game.progress && game.progress.displayShipName) ? game.progress.displayShipName() : "";
+      var strLv = Math.min(5, Math.max(1, Math.floor((tierNow - 1) / 2) + 1));
+      var strTxt = ["弱", "中", "强", "极强", "地狱"][strLv - 1] || "中";
+      var briefTxt = "Lv." + tierNow + " " + shipNm + " · " + (zone.name || "矿区") + " · 限时 " + limit + "s · 陨石强度 " + strTxt;
+      ctx.save();
+      ctx.globalAlpha = ba;
+      var bw2 = 706, bh2 = 76, bx2 = 20, by2 = 158;
+      ctx.fillStyle = "rgba(8,14,36,0.90)";
+      ctx.font = "800 28px 'PingFang SC','Microsoft YaHei',sans-serif";
+      // v2.4 收尾：按实际文字宽度收窄简报条，右端不钻到目标面板下面
+      bw2 = Math.min(706, Math.max(420, Math.ceil(ctx.measureText(briefTxt).width) + 56));
+      roundRect(ctx, bx2, by2, bw2, bh2, 24); ctx.fill();
+      ctx.strokeStyle = "rgba(255,212,92,0.65)"; ctx.lineWidth = 2.5;
+      roundRect(ctx, bx2, by2, bw2, bh2, 24); ctx.stroke();
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = C.ink;
+      ctx.fillText(briefTxt, bx2 + bw2 / 2, by2 + bh2 / 2 + 1);
+      ctx.textBaseline = "alphabetic";
+      ctx.restore();
+    }
+
+    // ---------- v2.4 最后 10 秒大号倒计时 + 最后 3 秒红脉冲 ----------
+    if (game.phase === "FLYING" && remain <= 10 && remain > 0) {
+      var sec = Math.max(1, Math.ceil(remain));
+      var u = 1 - (remain - (sec - 1)); // 本秒内进度 0→1
+      // 最后 3 秒：屏幕边缘红脉冲
+      if (remain <= 3) {
+        var pulseA = 0.22 + 0.16 * Math.sin(t * 11);
+        var eg = ctx.createRadialGradient(540, 960, 380, 540, 960, 1160);
+        eg.addColorStop(0, "rgba(255,40,40,0)");
+        eg.addColorStop(1, "rgba(255,40,40," + pulseA.toFixed(3) + ")");
+        ctx.fillStyle = eg;
+        ctx.fillRect(0, 0, W, H);
+      }
+      var pop = Math.max(0, 1 - u * 4.5);
+      var sc = 1 + 0.30 * pop;
+      var cx = 460, cy = 560;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      // "倒计时" 标签
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = "rgba(255,220,200,0.92)";
+      ctx.font = "900 34px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.fillText("倒计时", 0, -118);
+      // 大数字
+      ctx.font = "900 160px 'PingFang SC','Microsoft YaHei',sans-serif";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(30,0,0,0.92)";
+      ctx.lineWidth = 20;
+      ctx.strokeText(String(sec), 0, 6);
+      ctx.strokeStyle = "rgba(255,80,60,0.95)";
+      ctx.lineWidth = 10;
+      ctx.strokeText(String(sec), 0, 6);
+      var dg = ctx.createLinearGradient(0, -100, 0, 100);
+      dg.addColorStop(0, "#fff2b0"); dg.addColorStop(0.45, "#ff8a5a"); dg.addColorStop(1, "#ff2d3c");
+      ctx.fillStyle = dg;
+      ctx.fillText(String(sec), 0, 6);
+      if (remain <= 3) {
+        ctx.fillStyle = "rgba(255,230,180,0.95)";
+        ctx.font = "900 30px 'PingFang SC','Microsoft YaHei',sans-serif";
+        ctx.fillText("紧急！快降落", 0, 150);
+      }
+      ctx.restore();
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    }
   };
 
   // 客户端坐标（鼠标 / 触摸）→ 1080×1920 逻辑坐标
@@ -1492,7 +1605,7 @@
     if (vy > params.safeMaxVy && h < 560) return { text: "下坠过快！按住「推」拉起", color: C.red, level: "red" };
     if (vx > params.safeMaxVx && h < 460) return { text: "横移过快！松开方向键 / 反向点按", color: C.yellow, level: "yellow" };
     if (!inSafeCol && h < 700) return { text: "还没对准着陆区！按「左 / 右」", color: C.cyan, level: "yellow" };
-    if (inSafeCol && h < 460 && vy <= params.safeMaxVy) return { text: "对准着陆区！慢落拿三星", color: C.safe, level: "green" };
+    if (inSafeCol && h < 460 && vy <= params.safeMaxVy) return { text: "对准着陆区！慢落拿五星", color: C.safe, level: "green" };
     return null;
   };
 

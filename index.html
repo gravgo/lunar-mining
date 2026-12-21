@@ -39,53 +39,48 @@
             </header>
 
             <div class="hangar-body">
+              <!-- 飞船大卡 -->
               <div class="ship-card">
                 <div class="ship-visual">
                   <span class="ship-lv-badge" id="ship-lv-badge">Lv.1</span>
                   <div id="ship-visual" class="ship-svg-wrap" data-tier="1"></div>
                 </div>
                 <div class="ship-info">
-                  <div class="ship-level" id="ship-level">登月舱 Lv.1 雏鹰号 · 评分 6/54</div>
+                  <div class="ship-name-row">
+                    <div class="ship-level" id="ship-level">登月舱 Lv.1 雏鹰号 · 评分 6/54</div>
+                    <button id="btn-rename" class="rename-btn hidden" type="button">✏️ 改名</button>
+                  </div>
                   <div class="ship-tier-next" id="ship-tier-next"></div>
-                  <div class="ship-tagline">收集矿石 · 强化飞船 · 9 级外观 · 征服更危险的月面矿区</div>
+                  <div class="ship-next-preview" id="ship-next-preview"></div>
                   <div class="ship-stats" id="ship-stats"></div>
                 </div>
+                <div class="ship-float-tags" id="ship-float-tags"></div>
               </div>
 
-              <!-- ============ v2.3 离线 AI 升级助手（零 Token / 零联网） ============ -->
-              <div id="ai-card" class="ai-card">
+              <!-- AI 升级助手：极简大开关 -->
+              <div id="ai-card" class="ai-card v24">
                 <div class="ai-head">
                   <div class="ai-title-wrap">
                     <span class="ai-badge">AI</span>
                     <div>
                       <div class="ai-title">AI 升级助手</div>
-                      <div class="ai-sub">离线规则引擎 · 免 Token · 按当前矿区与预算算性价比</div>
+                      <div class="ai-sub">离线规则引擎 · 免 Token · 开启即自动按性价比升级</div>
                     </div>
                   </div>
-                  <button id="btn-ai-collapse" class="ai-toggle" type="button">收起</button>
                 </div>
-                <div class="ai-body" id="ai-body">
-                  <div class="ai-main" id="ai-main"></div>
-                  <div class="ai-reason" id="ai-reason"></div>
-                  <div class="ai-budget" id="ai-budget"></div>
-                  <div class="ai-actions">
-                    <button id="btn-ai-apply" class="btn small primary" type="button">按建议升级 →</button>
-                    <button id="btn-ai-batch" class="btn small" type="button" style="display:none">一键升级</button>
-                    <button id="btn-ai-swap" class="btn small ghost" type="button">换一个</button>
-                  </div>
-                  <div class="ai-alts" id="ai-alts"></div>
-                </div>
+                <div class="ai-status" id="ai-status">点下方大按钮开启自动升级</div>
+                <button id="btn-ai-auto" class="ai-auto-btn" type="button" aria-pressed="false">▶ 开启 AI 自动升级</button>
+                <div class="ai-report hidden" id="ai-report"></div>
               </div>
 
-              <!-- ============ v2.3.1 手动升级部件：默认收起，点按钮展开 ============ -->
+              <!-- 手动升级部件：默认收起成一条短按钮 -->
               <div id="parts-panel" class="parts-panel collapsed">
                 <div class="parts-head">
-                  <div class="section-title">飞船部件<span class="muted">6 个部件 · 最高 Lv.9 · 4 级起需月核零件</span></div>
                   <button id="btn-parts-toggle" class="parts-toggle" type="button" aria-expanded="false" aria-controls="parts-content">
                     <span class="parts-toggle-ico" aria-hidden="true">⚙</span>
                     <span class="parts-toggle-main">
                       <b id="parts-toggle-text">展开手动升级部件（6 个）</b>
-                      <small id="parts-toggle-sub">AI 已按性价比给出建议 · 想自己微调再点开</small>
+                      <small id="parts-toggle-sub">想自己微调再点开</small>
                     </span>
                     <span class="parts-toggle-arrow" aria-hidden="true">▾</span>
                   </button>
@@ -95,59 +90,65 @@
                 </div>
               </div>
 
+              <!-- v2.4 月面补给站（原创分享玩法） -->
+              <div id="supply-card" class="supply-card">
+                <div class="supply-head">
+                  <div class="supply-title-wrap">
+                    <span class="supply-ico">📡</span>
+                    <div>
+                      <div class="supply-title">月面补给站 <b id="supply-lv">Lv.1</b> · <span id="supply-name">临时补给点</span></div>
+                      <div class="supply-sub" id="supply-sub">星际里程 0 · 已开 0 箱 · 纪念章 0/9</div>
+                    </div>
+                  </div>
+                  <button id="btn-supply-toggle" class="btn small" type="button">展开 ▾</button>
+                </div>
+                <div id="supply-panel" class="supply-panel hidden">
+                  <div class="supply-next" id="supply-next"></div>
+                  <div class="supply-badges" id="supply-badges"></div>
+                  <div class="supply-stats" id="supply-stats"></div>
+                  <button id="btn-supply-share" class="btn big primary supply-share-btn" type="button">📤 呼叫补给并分享</button>
+                  <div class="supply-note">分享成功即送达 1 箱补给舱 · 不限次数 · 不计入排行榜分数</div>
+                </div>
+              </div>
+
               <div class="hangar-actions">
-                <button id="btn-go-map" class="btn big primary">选择矿区 · 出发采矿 →</button>
-                <button id="btn-rank" class="btn ghost">🏆 排行榜</button>
-                <button id="btn-reset" class="btn ghost">重置存档</button>
+                <button id="btn-go" class="btn big primary go-btn">🚀 出发采矿 →</button>
+                <div class="zone-line" id="zone-line">当前目标：Lv.1 静海平原 · 限时 120s</div>
+                <div class="hangar-sub-actions">
+                  <button id="btn-share-ship" class="btn">📤 分享我的飞船</button>
+                  <button id="btn-rank" class="btn ghost">🏆 排行榜</button>
+                  <button id="btn-reset" class="btn ghost">重置存档</button>
+                </div>
               </div>
             </div>
           </section>
 
-          <!-- ============ 矿区选择 ============ -->
-          <section id="screen-map" class="screen hidden">
-            <header class="topbar">
-              <div class="t-brand">
-                <div class="t-title">选择矿区</div>
-                <div class="t-sub">越危险的矿区，产出越丰厚</div>
-              </div>
-              <div class="res">
-                <div class="res-item"><span class="res-ico ore">◆</span><div class="res-txt"><b id="map-ore">0</b><small>矿石</small></div></div>
-                <div class="res-item"><span class="res-ico parts">✦</span><div class="res-txt"><b id="map-parts">0</b><small>月核零件</small></div></div>
-                <div class="res-item"><span class="res-ico score">★</span><div class="res-txt"><b id="map-score">6</b><small>飞船评分</small></div></div>
-              </div>
-            </header>
-            <div class="map-body">
-              <div class="screen-sub">成功着陆按星级得矿石与月核零件（首通额外 +50% 矿石）；失败需付维修费。</div>
-              <div id="zone-list" class="zone-list"></div>
-              <div class="map-actions">
-                <button id="btn-back-hangar" class="btn big ghost">← 返回船坞</button>
-                <button id="btn-launch" class="btn big primary">出发采矿</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- ============ 结算 ============ -->
+          <!-- ============ 结算（五星） ============ -->
           <section id="screen-result" class="screen hidden">
             <div class="result-card" id="result-card">
               <div class="result-title" id="result-title">采矿成功</div>
-              <div class="stars" id="result-stars">★★★</div>
+              <div class="stars stars5" id="result-stars">★★★★★</div>
+              <div class="result-cert hidden" id="result-cert">🌕 月神认证 · 月神级完美着陆</div>
               <div class="result-sub" id="result-sub"></div>
+              <div class="result-gap hidden" id="result-gap"></div>
               <div class="result-joke" id="result-joke"></div>
               <div class="result-joke-sub" id="result-joke-sub"></div>
               <div class="reward-box" id="result-rewards"></div>
+              <div class="damage-box hidden" id="result-damage"></div>
               <div class="stats-grid" id="result-stats"></div>
               <div class="result-rank-row">
                 <div class="result-rank" id="result-rank"></div>
                 <button id="btn-result-rank" class="rank-link" type="button">查看排行榜 →</button>
               </div>
               <div class="result-actions">
+                <button id="btn-share-result" class="btn big share-result-btn hidden" type="button">📣 分享战绩</button>
                 <button id="btn-again" class="btn big primary">再来一次</button>
                 <button id="btn-result-hangar" class="btn big">返回船坞升级</button>
               </div>
             </div>
           </section>
 
-          <!-- ============ v2.3 本机排行榜（离线） ============ -->
+          <!-- ============ 本机排行榜（离线） ============ -->
           <section id="screen-rank" class="screen hidden">
             <header class="topbar">
               <div class="t-brand">
@@ -174,15 +175,125 @@
                 <button id="btn-rank-back" class="btn big primary" type="button">← 返回</button>
                 <button id="btn-rank-clear" class="btn ghost" type="button">清空排行榜</button>
               </div>
-              <div class="rank-hint">得分 = 矿区基础分×星级 + 落点精度 + 剩余燃料×3 + 躲过陨石×20 + 速度奖励；失败 / 超时不计分、不入榜（只记生涯）。</div>
+              <div class="rank-hint">得分 = 矿区基础分×星级倍率（1★1.0 / 2★1.2 / 3★1.45 / 4★1.75 / 5★2.2）+ 落点精度 + 剩余燃料×3 + 躲过陨石×20 + 速度奖励；失败 / 超时不计分、不入榜（只记生涯）；分享奖励不计入分数。</div>
             </div>
           </section>
 
           <div id="toast-layer"></div>
+
+          <!-- ============ 新舰首航礼（全屏弹窗） ============ -->
+          <div id="modal-ceremony" class="modal hidden">
+            <div class="cer-stage" id="cer-stage">
+              <canvas id="cer-confetti" class="cer-confetti" width="1080" height="1920"></canvas>
+              <div class="cer-step" id="cer-step">新舰首航礼</div>
+              <div class="cer-ship-wrap" id="cer-ship-wrap">
+                <div class="cer-halo" id="cer-halo"></div>
+                <div id="cer-ship" class="cer-ship"></div>
+              </div>
+              <div class="cer-info" id="cer-info">
+                <div class="cer-title" id="cer-title">新舰首航礼！</div>
+                <div class="cer-sub" id="cer-sub"></div>
+                <div class="cer-desc" id="cer-desc"></div>
+                <div class="cer-name-row hidden" id="cer-name-row">
+                  <input id="cer-name-input" type="text" maxlength="8" placeholder="为爱舰起个名字（最多 8 字）" autocomplete="off" />
+                  <button id="btn-cer-rename-save" class="btn small primary" type="button">保存舰名</button>
+                  <button id="btn-cer-rename-rand" class="btn small" type="button">🎲 随机</button>
+                </div>
+                <div class="cer-compare" id="cer-compare"></div>
+                <div class="cer-actions" id="cer-actions">
+                  <button id="btn-cer-share" class="btn big primary" type="button">📤 分享新舰</button>
+                  <button id="btn-cer-continue" class="btn big" type="button">继续升级</button>
+                </div>
+              </div>
+              <button id="btn-cer-skip" class="cer-skip" type="button">跳过 ›</button>
+            </div>
+          </div>
+
+          <!-- ============ 分享弹窗 ============ -->
+          <div id="modal-share" class="modal hidden">
+            <div class="share-modal">
+              <div class="share-head">
+                <div class="share-title" id="share-title">📤 分享我的飞船</div>
+                <button id="btn-share-close" class="modal-close" type="button">✕</button>
+              </div>
+              <div class="share-body">
+                <div class="share-preview-wrap">
+                  <div class="share-preview" id="share-preview"></div>
+                  <div class="share-size-row">
+                    <button id="share-size-3x4" class="size-btn active" type="button">3:4 竖卡</button>
+                    <button id="share-size-9x16" class="size-btn" type="button">9:16 长图</button>
+                  </div>
+                </div>
+                <div class="share-side">
+                  <div class="share-copy-label">分享文案 <small id="share-copy-note">预设文案（AI 接入后自动升级）</small></div>
+                  <div class="share-copy" id="share-copy"></div>
+                  <div class="share-copy-actions">
+                    <button id="btn-copy-swap" class="btn small" type="button">🔄 换一条</button>
+                    <button id="btn-copy-ai" class="btn small" type="button">✨ AI 写一句</button>
+                    <button id="btn-share-copy" class="btn small" type="button">📋 复制文案</button>
+                  </div>
+                  <div class="share-hint" id="share-hint"></div>
+                  <div class="share-actions">
+                    <button id="btn-share-system" class="btn big primary" type="button">📤 一键分享到微信 / 朋友圈 / QQ</button>
+                    <button id="btn-share-save" class="btn big" type="button">💾 保存图片</button>
+                  </div>
+                  <div class="share-reward-tip">分享成功后，补给舱会送到你的月面补给站 🚚</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 补给舱投送 / 开箱弹窗 ============ -->
+          <div id="modal-supply" class="modal hidden">
+            <div class="supply-modal">
+              <div class="supply-modal-head">
+                <div class="supply-modal-title" id="supply-modal-title">🚚 补给舱投送中…</div>
+                <button id="btn-supply-skip" class="modal-close" type="button">跳过 ›</button>
+              </div>
+              <canvas id="supply-canvas" class="supply-canvas" width="1080" height="1180"></canvas>
+              <div class="supply-modal-foot">
+                <div class="supply-tip" id="supply-tip">货运无人机正拖着尾焰飞来…</div>
+                <div class="supply-rewards hidden" id="supply-rewards"></div>
+                <div class="supply-modal-actions hidden" id="supply-open-actions">
+                  <button id="btn-supply-again" class="btn big primary" type="button">📤 再来一箱</button>
+                  <button id="btn-supply-close" class="btn big" type="button">收下奖励</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 改名弹窗 ============ -->
+          <div id="modal-rename" class="modal hidden">
+            <div class="rename-modal">
+              <div class="rename-title">✏️ 给爱舰起名</div>
+              <div class="rename-sub">Lv.5 起解锁 · 1–8 个字符 · 留空保存 = 恢复默认舰名</div>
+              <input id="rename-input" type="text" maxlength="8" placeholder="例如：广寒号" autocomplete="off" />
+              <div class="rename-quick" id="rename-quick"></div>
+              <div class="rename-actions">
+                <button id="btn-rename-rand" class="btn" type="button">🎲 随机起名</button>
+                <button id="btn-rename-save" class="btn primary" type="button">保存</button>
+                <button id="btn-rename-cancel" class="btn ghost" type="button">取消</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ AI 首次开启确认 ============ -->
+          <div id="modal-ai-confirm" class="modal hidden">
+            <div class="confirm-modal">
+              <div class="confirm-title">🤖 开启 AI 自动升级？</div>
+              <div class="confirm-text">开启后，每次回到船坞都会按性价比自动花矿石 / 月核零件升级部件，直到买不起或全部满级；不会偷偷扣资源（与手动升级同一条通路），随时可以点大按钮停用。</div>
+              <label class="confirm-check"><input id="ai-confirm-never" type="checkbox" /> 以后不再提示</label>
+              <div class="confirm-actions">
+                <button id="btn-ai-confirm-ok" class="btn primary" type="button">开启</button>
+                <button id="btn-ai-confirm-cancel" class="btn ghost" type="button">取消</button>
+              </div>
+            </div>
+          </div>
+
         </div>
       </div>
 
-      <!-- 手机触屏操控（v2.1）：左下「左移 / 右移」+ 右下「推」大圆键，可多指同时按住；仅倒计时/着陆阶段显示 -->
+      <!-- 手机触屏操控：左下「左移 / 右移」+ 右下「推」大圆键，可多指同时按住；仅倒计时/着陆阶段显示 -->
       <div id="touch-controls" class="tc-off" aria-hidden="true">
         <div class="tc-group">
           <button id="tc-left" class="tc-btn tc-move" type="button" aria-label="左移"><span class="tc-glyph">◀</span><span class="tc-txt">左移</span></button>
@@ -198,8 +309,8 @@
     <aside id="console">
       <header class="console-brand">
         <div>
-          <div class="cb-title">登陆月球 v2.3.3</div>
-          <div class="cb-sub">船坞 UI 二次打磨版 · 调试台（不是玩法必需）</div>
+          <div class="cb-title">登陆月球 v2.4.0</div>
+          <div class="cb-sub">星际货运版 · 调试台（不是玩法必需）</div>
         </div>
         <button id="btn-hide-console" class="console-toggle" title="收起调试台">收起 ›</button>
       </header>
@@ -213,7 +324,6 @@
         <div class="panel-title">快捷操作</div>
         <div class="row btns">
           <button id="dev-start" class="btn primary">开始当前矿区</button>
-          <button id="dev-map" class="btn">矿区选择</button>
           <button id="dev-hangar" class="btn">返回船坞</button>
           <button id="btn-sound" class="btn">音效：开</button>
         </div>
@@ -224,6 +334,8 @@
         <div class="row btns">
           <button id="dev-ore" class="btn">矿石 +100</button>
           <button id="dev-parts" class="btn">月核零件 +5</button>
+          <button id="dev-coupon" class="btn">免修券 +1</button>
+          <button id="dev-miles" class="btn">补给里程 +5</button>
           <button id="dev-reset" class="btn">重置存档</button>
         </div>
         <div class="hint">只用于演示与测试快速体验升级节奏，不影响正常玩法数值。</div>
@@ -234,16 +346,16 @@
         <div class="hint">
           · 电脑：飞行中按住 ← / → 或 A / D 左右平移，按住 ↑ / 空格 主推进减速，可同时按；Enter 开始 / 再来一局，R 重开本次着陆（不计成绩、不扣维修费）。<br/>
           · 手机：倒计时 / 着陆阶段底部出现三键——左下「左移 / 右移」、右下「推」，两只手可同时按住。<br/>
-          · 松开后横向漂移会被稳定器自动刹停（可升级）；燃料耗尽后无法操作。飞船始终垂直，不再有倾角操控。<br/>
-          · 落进绿色着陆区且垂速、横速达标即采矿成功；三星拿满收益，撞坑 / 撞山 / 撞矿石堆 / 偏离着陆区都算失败并扣维修费。<br/>
-          · 解压反馈：成功 / 失败会弹出 2 秒全屏金句贴纸（成功「夸爽 + 搞笑」，失败「自嘲搞笑 + 温柔安慰」交替）+ 合成音效 + 震屏 + 慢动作；失败增强：火球 / 裂痕 / 残骸飞散 / 余震 / 红暗角（被陨石砸中另有专属文案）；结算卡顶部显示同一句「今日金句」。系统开启「减少动态效果」时自动关闭震屏 / 闪屏 / 慢动作。<br/>
-          · v2.3 陨石：二级矿区（山脊）起空中有陨石下落，头顶出现「陨石」预警后砸向当前位置，撞上即坠毁（一击）；操控平移 + 推可躲开，成功躲过每颗 +20 分。<br/>
-          · v2.3 飞船 9 级：6 个部件最高 Lv.9（评分 6~54），评分 12 / 21 / 33 / 45 解锁新外观，按顺序解锁 9 档外观（雏鹰号 → 月神号），飞行中也同步变化；钻探机满级 Lv.9 每局额外 +1 月核零件。<br/>
-          · v2.3 AI 升级助手：船坞内置离线规则引擎（零 Token、零联网），给出推荐升级、理由、预算/缺口、最快补齐矿区，支持「换一个」「一键连升最多 5 次」；只走正常升级通路，不会偷偷扣资源。<br/>
-          · v2.3 排行榜：船坞或结算卡点「🏆 排行榜」查看本机总榜 Top 10 / 矿区纪录 / 生涯统计，可改机长代号（最多 8 字）、可二次确认清空；成功才计分入榜，失败 / 超时 / R 重开不计分。<br/>
-                · v2.3.1：船坞的 6 个手动升级部件默认收起为一个按钮「展开手动升级部件（6 个）」，点开弹出 6 张部件卡，再点「收起手动升级部件」收回；展开偏好会记住。<br/>
-          · v2.3.2：界面打磨——手机端「调试台」入口移到屏幕右下（飞行时自动隐藏，不再遮挡顶部资源栏）；收起态部件入口铺满下半区更好点；矿区未解锁显示进度条与「还差 X 分」；船坞「重置存档」改为两次点击确认；卡片 / 按钮 / 结算 / 排行榜整体提亮分层。<br/>
-          · v2.3.3：船坞 UI 二次打磨——AI 升级助手卡片放大为船坞主面板（推荐升级结构化大字 + 花费金色胶囊），手动部件收起为紧凑短条不再占半屏；展开部件区时 AI 卡片自动回到紧凑样式。
+          · 松开后横向漂移会被稳定器自动刹停（可升级）；燃料耗尽后无法操作。飞船始终垂直，落进绿色着陆区且垂速、横速达标即采矿成功。<br/>
+          · v2.4 限时：Lv.1–9 分别 120 / 101 / 85 / 71 / 60 / 50 / 42 / 36 / 30 秒，最后 10 秒屏幕上方大号红色倒计时，最后 3 秒音调提高 + 屏幕红脉冲；归零按超时失败「紧急回收」。<br/>
+          · v2.4 燃料：Lv.1 燃料舱 60L，每级 ×1.25（Lv.9 358L）；主推 5.0 L/s（引擎每级 ×1.05），侧推 2.0 L/s（每级 ×1.03）；HUD 底部显示「x.x / xx L」+ 带刻度燃料条，&lt;15% 红色闪烁提示。<br/>
+          · v2.4 部件：引擎推力 +10%/级、油耗 +5%/级；起落架安全垂速 +4、横速 +3，并解锁「近月精控」4%/级（离月面 260px 内输出 ×(1−P) 更跟手，近月横向阻尼 +0.06/s/级）；稳定器阻尼 +0.08/s/级；侧推加速 ×1.08/级；钻探机矿石 +10%/级，Lv.4/6/8 各 +1 零件、Lv.9 再 +2。<br/>
+          · v2.4 升级与维修：升级花费矿石 = round(20 × lv^1.35)，Lv.4 起需月核零件；失败维修费 = 矿区基础 × 船体等级系数(1+0.08×(Lv−1)) × 损坏系数（轻 0.6 / 中 1.0 / 重 1.6 / 超时 0.3）；有免修券自动抵扣。<br/>
+          · v2.4 AI 升级助手：一枚超大开关，开启即自动按性价比升级到买不起或满级（上限 48 次），一次批量合并成「升级战报」；不再显示理由/备选。<br/>
+          · v2.4 矿区：取消手动选择，飞船升到对应等级自动切换矿区（Lv.1–2 静海 / 3–4 澄海 / 5–6 风暴洋 / 7–8 雨海 / 9 南极）。<br/>
+          · v2.4 外观与首航礼：每次升档弹全屏「新舰首航礼」（飞船占屏约 70%、性能对比条、分享新舰），同档只自动弹一次；Lv.5 起可自定义舰名（1–8 字，随机起名）。<br/>
+          · v2.4 五星评价：5★ 垂速≤28 / 横速≤18 / 偏差≤20% 半宽 / 余油≥15L →「月神级完美着陆」；4★ 40/26/35% 且余油≥12L；3★ 55/36/52%；2★ 72/48/70%；1★ 成功即可；奖励倍率 1.0/1.2/1.45/1.75/2.2，4★ +1 零件、5★ +2 零件。<br/>
+          · v2.4 分享与月面补给站：分享卡本地 Canvas 生成（3:4 / 9:16，四种模板），支持系统分享的手机一键微信/朋友圈/QQ；微信/抖音/微博/QQ 内置或电脑则保存图片 + 复制文案（预设 70+ 条，接口预留 AI）。分享成功送达 1 箱补给舱（不限次数、不计分）：矿石 2–8+补给站等级、20% 免修券、10% 零件、18% 纪念章（9 枚图鉴，重复折 3 矿石，集齐 9 枚领月神礼包并切下一主题）；里程 5/15/30/60 升 Lv.2–5。
         </div>
       </section>
 
@@ -260,6 +372,8 @@
   <script src="src/progress.js"></script>
   <script src="src/meteor.js"></script>
   <script src="src/shipArt.js"></script>
+  <script src="src/shareCopy.js"></script>
+  <script src="src/shareCard.js"></script>
   <script src="src/aiAdvisor.js"></script>
   <script src="src/leaderboard.js"></script>
   <script src="src/game.js"></script>

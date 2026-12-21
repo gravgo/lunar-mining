@@ -1,8 +1,9 @@
-// 登陆月球 v2.3 五项新功能版 · 养成进度：资源、部件升级（Lv.1~9）、矿区解锁、采矿收益、飞船等级与本地存档
+// 登陆月球 v2.4 · 养成进度：资源、部件升级（Lv.1~9）、自动矿区、采矿收益（五星）、按损维修与免修券、自定义舰名、补给站存档
 (function (root) {
   "use strict";
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function toChars(s) { return Array.from ? Array.from(String(s)) : String(s).split(""); }
 
   function Progress(cfg, storage, preset) {
     this.cfg = cfg;
@@ -16,9 +17,16 @@
     }
   }
 
+  Progress.prototype._supplyDefaults = function () {
+    return { miles: 0, opened: 0, coupons: 0, totalOre: 0, badges: {}, themeIndex: 0, gifts: 0 };
+  };
+
   Progress.prototype._defaults = function () {
     var cfg = this.cfg, levels = {};
     (cfg.partOrder || []).forEach(function (id) { levels[id] = 1; });
+    var tier = 1;
+    var zoneByTier = cfg.zoneByTier || [];
+    var aid = zoneByTier[tier - 1] || cfg.startZone || (cfg.zoneOrder && cfg.zoneOrder[0]) || "calm";
     return {
       v: 2,
       ore: (cfg.startResources && cfg.startResources.ore) || 0,
@@ -27,11 +35,16 @@
       cleared: {},
       runs: 0,
       oreMined: 0,
-      lastZone: cfg.startZone || (cfg.zoneOrder && cfg.zoneOrder[0]) || "calm"
+      lastZone: aid,
+      shipName: "",
+      supply: this._supplyDefaults(),
+      shareStats: { shares: 0, boxes: 0 }
     };
   };
 
-  // 容错：把外部存档整理成合法结构（等级钳位 1..maxLevel，未知矿区剔除）
+  function clampInt(v, a, b) { v = Math.floor(Number(v) || 0); return Math.max(a, Math.min(b, v)); }
+
+  // 容错：把外部存档整理成合法结构（等级钳位 1..maxLevel，未知矿区剔除，新字段补默认值）
   Progress.prototype._sanitize = function (raw) {
     var d = this._defaults(), cfg = this.cfg;
     if (!raw || typeof raw !== "object") return d;
@@ -48,7 +61,7 @@
     if (raw.cleared && typeof raw.cleared === "object") {
       Object.keys(raw.cleared).forEach(function (z) {
         if (cfg.zones && cfg.zones[z]) {
-          var s = Math.max(0, Math.min(3, Math.floor(Number(raw.cleared[z]) || 0)));
+          var s = Math.max(0, Math.min(5, Math.floor(Number(raw.cleared[z]) || 0)));
           if (s > 0) out.cleared[z] = s;
         }
       });
@@ -56,6 +69,28 @@
     if (typeof raw.runs === "number" && isFinite(raw.runs)) out.runs = Math.max(0, Math.floor(raw.runs));
     if (typeof raw.oreMined === "number" && isFinite(raw.oreMined)) out.oreMined = Math.max(0, Math.floor(raw.oreMined));
     if (raw.lastZone && cfg.zones && cfg.zones[raw.lastZone]) out.lastZone = raw.lastZone;
+    // v2.4 自定义舰名
+    if (typeof raw.shipName === "string") {
+      var maxN = (cfg.shipLevels && cfg.shipLevels.nameMax) || 8;
+      out.shipName = toChars(raw.shipName.trim()).slice(0, maxN).join("");
+    }
+    // v2.4 补给站
+    if (raw.supply && typeof raw.supply === "object") {
+      var s = raw.supply, sd = out.supply;
+      if (typeof s.miles === "number" && isFinite(s.miles)) sd.miles = Math.max(0, Math.floor(s.miles));
+      if (typeof s.opened === "number" && isFinite(s.opened)) sd.opened = Math.max(0, Math.floor(s.opened));
+      if (typeof s.coupons === "number" && isFinite(s.coupons)) sd.coupons = Math.max(0, Math.floor(s.coupons));
+      if (typeof s.totalOre === "number" && isFinite(s.totalOre)) sd.totalOre = Math.max(0, Math.floor(s.totalOre));
+      if (typeof s.themeIndex === "number" && isFinite(s.themeIndex)) sd.themeIndex = Math.max(0, Math.floor(s.themeIndex));
+      if (typeof s.gifts === "number" && isFinite(s.gifts)) sd.gifts = Math.max(0, Math.floor(s.gifts));
+      if (s.badges && typeof s.badges === "object") {
+        Object.keys(s.badges).forEach(function (k) { if (s.badges[k]) sd.badges[k] = true; });
+      }
+    }
+    if (raw.shareStats && typeof raw.shareStats === "object") {
+      if (typeof raw.shareStats.shares === "number" && isFinite(raw.shareStats.shares)) out.shareStats.shares = Math.max(0, Math.floor(raw.shareStats.shares));
+      if (typeof raw.shareStats.boxes === "number" && isFinite(raw.shareStats.boxes)) out.shareStats.boxes = Math.max(0, Math.floor(raw.shareStats.boxes));
+    }
     return out;
   };
 
@@ -78,18 +113,18 @@
 
   Progress.prototype.reset = function () {
     this.state = this._defaults();
+    this.state.lastZone = this.autoZoneId();
     this.save();
     return this.state;
   };
 
-  // 飞船评分 = 全部部件等级之和（初始 6，满级 54），用于解锁矿区与判定外观档位
+  // 飞船评分 = 全部部件等级之和（初始 6，满级 54）
   Progress.prototype.score = function () {
     var lv = this.state.levels, s = 0;
     (this.cfg.partOrder || []).forEach(function (id) { s += lv[id] || 1; });
     return s;
   };
 
-  // 飞船外观档位（v2.3 B 方案：6 个部件 × 1~9 级，评分 6~54，共 9 档外观）
   Progress.prototype._shipThresholds = function () {
     return (this.cfg.shipLevels && this.cfg.shipLevels.thresholds) || [6, 12, 18, 24, 30, 36, 42, 48, 54];
   };
@@ -121,15 +156,50 @@
     };
   };
 
+  // ---------- v2.4 自定义舰名（Lv.5 起解锁） ----------
+  Progress.prototype.nameUnlockTier = function () {
+    return (this.cfg.shipLevels && this.cfg.shipLevels.nameUnlockTier) || 5;
+  };
+  Progress.prototype.canNameShip = function () { return this.shipTier() >= this.nameUnlockTier(); };
+  Progress.prototype.setShipName = function (name) {
+    var maxN = (this.cfg.shipLevels && this.cfg.shipLevels.nameMax) || 8;
+    var v = toChars(String(name == null ? "" : name).trim()).slice(0, maxN).join("");
+    this.state.shipName = v;
+    this.save();
+    return v;
+  };
+  Progress.prototype.displayShipName = function () {
+    var names = this._shipNames(), tier = this.shipTier();
+    if (this.canNameShip() && this.state.shipName) return this.state.shipName;
+    return names[tier - 1] || ("Lv." + tier);
+  };
+
+  // ---------- v2.4 矿区随飞船等级自动匹配 ----------
+  Progress.prototype.zoneForTier = function (tier) {
+    var map = this.cfg.zoneByTier || ["calm", "calm", "hills", "hills", "storm", "storm", "rain", "rain", "south"];
+    var t = Math.max(1, Math.min(map.length, Math.floor(Number(tier) || 1)));
+    return map[t - 1] || "calm";
+  };
+  Progress.prototype.autoZoneId = function () { return this.zoneForTier(this.shipTier()); };
+
+  // 本局限时（按飞船外观等级）
+  Progress.prototype.timeLimitForTier = function (tier) {
+    var arr = this.cfg.timeLimitsByTier || [120, 101, 85, 71, 60, 50, 42, 36, 30];
+    var t = Math.max(1, Math.min(arr.length, Math.floor(Number(tier) || 1)));
+    return arr[t - 1];
+  };
+  Progress.prototype.timeLimit = function () { return this.timeLimitForTier(this.shipTier()); };
+
   Progress.prototype.partLevel = function (id) { return this.state.levels[id] || 1; };
 
-  // 升级花费：矿石 = round(oreBase * lv^orePow)，lv 为当前等级；lv>=partsFromLevel 起还需月核零件
+  // 升级花费：矿石 = round(oreBase * lv^orePow)；lv>=partsFromLevel 起还需月核零件 = floor((lv - from + 1) * partsMult)
   Progress.prototype.upgradeCost = function (id) {
     var cfg = this.cfg, lv = this.partLevel(id), maxLv = cfg.partMaxLevel || 9;
     if (!cfg.parts[id] || lv >= maxLv) return null;
-    var u = cfg.upgrade || { oreBase: 20, orePow: 1.3, partsFromLevel: 4, partsStep: 1 };
-    var ore = Math.round((u.oreBase || 20) * Math.pow(lv, u.orePow || 1.3));
-    var parts = lv >= (u.partsFromLevel || 4) ? (lv - (u.partsFromLevel || 4) + 1) * (u.partsStep || 1) : 0;
+    var u = cfg.upgrade || { oreBase: 20, orePow: 1.35, partsFromLevel: 4, partsMult: 1.2 };
+    var ore = Math.round((u.oreBase || 20) * Math.pow(lv, u.orePow != null ? u.orePow : 1.35));
+    var pFrom = u.partsFromLevel != null ? u.partsFromLevel : 4;
+    var parts = lv >= pFrom ? Math.floor((lv - pFrom + 1) * (u.partsMult != null ? u.partsMult : 1.2)) : 0;
     return { ore: ore, parts: parts };
   };
 
@@ -164,24 +234,44 @@
     return { ok: true, id: id, level: info.level + 1, cost: info.next };
   };
 
-  // 本局飞船属性（v2.1 平移操控）：默认物理参数 + 各部件等级加成（矿区重力与燃料上限由 Game 合并）
-  // 引擎→主推推力/耗油；燃料舱→燃料上限；起落架→安全垂速/横速；稳定器→松开方向键后的横向自动阻尼；侧推喷口→平移加速度
+  // 钻探机零件加成：Lv.4/6/8 各 +1，Lv.9 再 +2（共 +5）
+  Progress.prototype.drillPartsBonus = function (lv) {
+    lv = lv || this.partLevel("drill");
+    var m = this.cfg.modifiers || {};
+    var levels = m.drillPartsLevels || [4, 6, 8];
+    var n = 0;
+    for (var i = 0; i < levels.length; i++) if (lv >= levels[i]) n += 1;
+    if (lv >= 9) n += (m.drillPartsLevel9Bonus != null ? m.drillPartsLevel9Bonus : 2);
+    return n;
+  };
+
+  // 本局飞船属性（v2.4）：全部按比例成长 + 近月精控
   Progress.prototype.shipStats = function () {
     var cfg = this.cfg, p = cfg.physics, m = cfg.modifiers, lv = this.state.levels;
     var e = (lv.engine || 1) - 1, t = (lv.tank || 1) - 1, g = (lv.gear || 1) - 1;
-    var st = (lv.stabilizer || 1) - 1, r = (lv.rcs || 1) - 1;
+    var st = (lv.stabilizer || 1) - 1, r = (lv.rcs || 1) - 1, d = (lv.drill || 1) - 1;
+    var thrustMult = Math.pow(m.engineThrustMultPerLevel || 1.10, e);
+    var fuelMult = Math.pow(m.engineFuelMultPerLevel || 1.05, e);
+    var tankBase = m.tankFuelBase != null ? m.tankFuelBase : 60;
+    var tankMult = Math.pow(m.tankFuelMultPerLevel || 1.25, t);
     return {
-      thrust: p.thrust * (1 + m.engineThrustPerLevel * e),
-      fuelPushPerSec: Math.max(m.minPushFuelPerSec, p.fuelPushPerSec - m.engineFuelSavePerLevel * e),
-      fuelMax: p.fuelMax + m.tankFuelPerLevel * t,
-      safeMaxVy: p.safeMaxVy + m.gearVyPerLevel * g,
-      safeMaxVx: p.safeMaxVx + m.gearVxPerLevel * g,
-      strafeDamp: p.strafeDamp + m.stabilizerDampPerLevel * st,
-      strafeAccel: p.strafeAccel + m.rcsAccelPerLevel * r
+      thrust: p.thrust * thrustMult,
+      fuelPushPerSec: p.fuelPushPerSec * fuelMult,
+      fuelMax: tankBase * tankMult,
+      safeMaxVy: p.safeMaxVy + (m.gearVyPerLevel != null ? m.gearVyPerLevel : 4) * g,
+      safeMaxVx: p.safeMaxVx + (m.gearVxPerLevel != null ? m.gearVxPerLevel : 3) * g,
+      strafeDamp: p.strafeDamp + (m.stabilizerDampPerLevel != null ? m.stabilizerDampPerLevel : 0.08) * st,
+      strafeAccel: p.strafeAccel * Math.pow(m.rcsAccelMultPerLevel || 1.08, r),
+      fuelStrafePerSec: p.fuelStrafePerSec * Math.pow(m.rcsFuelMultPerLevel || 1.03, r),
+      nearGroundHeight: m.nearGroundHeight != null ? m.nearGroundHeight : 260,
+      nearGroundPrecision: (m.nearGroundPrecisionPerLevel || 0) * g,
+      nearGroundDamp: (m.nearGroundDampPerLevel || 0) * g,
+      drillOrePct: (m.drillOrePerLevel || 0.10) * d,
+      drillParts: this.drillPartsBonus(lv.drill || 1)
     };
   };
 
-  // 矿区列表（带解锁与首通状态）
+  // 矿区列表（带解锁与首通状态；unlocked 仅作旧字段保留，玩法已按等级自动匹配）
   Progress.prototype.zoneList = function () {
     var self = this, cfg = this.cfg, score = this.score();
     return (cfg.zoneOrder || Object.keys(cfg.zones || {})).map(function (id) {
@@ -209,25 +299,38 @@
     return { ok: true, zoneId: id };
   };
 
-  // 采矿收益（纯计算，不改状态）：星级倍率 × 钻探机矿石加成；首通额外矿石；三星 +1 零件；钻探每 3 级 +1 零件，Lv.9 再 +1（满级共 +3）
+  // 采矿收益（纯计算，不改状态）：五星倍率 × 钻探机矿石加成；首通 +50%；4★ +1 零件、5★ +2 零件；钻探机加成见 drillPartsBonus
   Progress.prototype.computeReward = function (zoneId, stars, firstClear) {
     var cfg = this.cfg, zone = cfg.zones[zoneId];
     if (!zone) return null;
-    var e = cfg.economy || { starMult: [1, 1.3, 1.6], firstClearOreMult: 0.5 };
+    var e = cfg.economy || { starMult: [1.0, 1.2, 1.45, 1.75, 2.2], firstClearOreMult: 0.5 };
     var m = cfg.modifiers || {};
     var drillLv = this.partLevel("drill");
-    var drillPct = (m.drillOrePerLevel || 0.12) * (drillLv - 1);
-    var s = Math.max(1, Math.min(3, Math.floor(stars || 1)));
-    var mult = e.starMult[s - 1] || 1;
+    var drillPct = (m.drillOrePerLevel || 0.10) * (drillLv - 1);
+    var s = Math.max(1, Math.min(5, Math.floor(stars || 1)));
+    var mult = e.starMult[s - 1] != null ? e.starMult[s - 1] : 1;
     var ore = Math.round(zone.baseOre * mult * (1 + drillPct));
     var firstClearBonus = firstClear ? Math.round(zone.baseOre * (e.firstClearOreMult || 0.5) * (1 + drillPct)) : 0;
-    var drillParts = Math.floor((drillLv - 1) / (m.drillPartsEvery || 3));
-    if (drillLv >= 9) drillParts += (m.drillPartsLevel9Bonus != null ? m.drillPartsLevel9Bonus : 1);
-    var parts = (zone.baseParts || 0) + (s >= 3 ? 1 : 0) + drillParts;
-    return { ore: ore, firstClearBonus: firstClearBonus, parts: parts, mult: mult, drillPct: drillPct, firstClear: !!firstClear, drillParts: drillParts };
+    var drillParts = this.drillPartsBonus(drillLv);
+    var starParts = s >= 5 ? 2 : (s >= 4 ? 1 : 0);
+    var parts = (zone.baseParts || 0) + starParts + drillParts;
+    return { ore: ore, firstClearBonus: firstClearBonus, parts: parts, mult: mult, drillPct: drillPct, firstClear: !!firstClear, drillParts: drillParts, starParts: starParts };
   };
 
-  // 结算入账：成功发矿石/零件并记录最佳星级与首通；失败扣维修费（不超过现有矿石）
+  // 维修报价：矿区基础维修费 × 船体等级系数 × 损坏系数
+  Progress.prototype.repairCost = function (zoneId, damage, tier) {
+    var cfg = this.cfg, z = cfg.zones && cfg.zones[zoneId];
+    if (!z) return 0;
+    var rc = cfg.repair || { tierMultPerLevel: 0.08, light: 0.6, mid: 1.0, heavy: 1.6, timeout: 0.3 };
+    var base = z.repairCost || 0;
+    if (!base) return 0;
+    var t = tier != null ? tier : this.shipTier();
+    var tm = 1 + (rc.tierMultPerLevel != null ? rc.tierMultPerLevel : 0.08) * (Math.max(1, t) - 1);
+    var dm = rc[damage] != null ? rc[damage] : 1;
+    return Math.max(1, Math.round(base * tm * dm));
+  };
+
+  // 结算入账：成功发矿石/零件并记录最佳星级与首通；失败按损坏维修费扣矿石（有免修券自动抵扣）
   Progress.prototype.applyResult = function (result) {
     var cfg = this.cfg, zone = cfg.zones && cfg.zones[result.zoneId];
     if (!zone) return null;
@@ -243,20 +346,116 @@
       rw = {
         success: true, ore: calc.ore, firstClear: first, firstClearBonus: calc.firstClearBonus,
         parts: calc.parts, mult: calc.mult, drillPct: calc.drillPct,
-        repairCost: 0, repairPaid: 0, totalOre: calc.ore + calc.firstClearBonus, totalParts: calc.parts
+        repairCost: 0, repairPaid: 0, couponUsed: 0, totalOre: calc.ore + calc.firstClearBonus, totalParts: calc.parts
       };
     } else {
-      var paid = Math.min(this.state.ore, zone.repairCost || 0);
-      this.state.ore -= paid;
+      var cost = (result.repairCost != null && result.repairCost >= 0) ? Math.round(result.repairCost) : (zone.repairCost || 0);
+      var paid = 0, couponUsed = 0;
+      if (this.state.supply && this.state.supply.coupons > 0 && cost > 0) {
+        this.state.supply.coupons -= 1;
+        couponUsed = 1;
+        paid = 0;
+      } else {
+        paid = Math.min(this.state.ore, cost);
+        this.state.ore -= paid;
+      }
       rw = {
         success: false, ore: 0, firstClear: false, firstClearBonus: 0, parts: 0, mult: 0, drillPct: 0,
-        repairCost: zone.repairCost || 0, repairPaid: paid, totalOre: 0, totalParts: 0
+        repairCost: cost, repairPaid: paid, couponUsed: couponUsed, totalOre: 0, totalParts: 0
       };
     }
     this.state.runs += 1;
     result.rewards = rw;
     this.save();
     return rw;
+  };
+
+  // ================= v2.4 月面补给站（原创分享玩法） =================
+  Progress.prototype.supplyCfg = function () {
+    return this.cfg.supply || {
+      oreMin: 2, oreMax: 8, orePerLevel: 1, couponChance: 0.2, couponPerLevel: 0.02,
+      partChance: 0.1, partPerLevel: 0.02, badgeChance: 0.18, badgePerLevel: 0.015, badgeDupOre: 3,
+      levels: [{ level: 1, name: "临时补给点", miles: 0 }, { level: 2, name: "轨道补给站", miles: 5 }, { level: 3, name: "月面货运站", miles: 15 }, { level: 4, name: "星际中转港", miles: 30 }, { level: 5, name: "月神补给基地", miles: 60 }],
+      gift: { ore: 50, parts: 2, coupons: 1 },
+      themes: [{ name: "月球地标", badges: ["静海", "澄海", "风暴洋", "雨海", "南极", "月桂树", "玉兔号", "环形山", "地球升起"] }]
+    };
+  };
+
+  Progress.prototype.supplyLevelInfo = function () {
+    var sc = this.supplyCfg(), levels = sc.levels || [];
+    var miles = (this.state.supply && this.state.supply.miles) || 0;
+    var cur = levels[0] || { level: 1, name: "临时补给点", miles: 0 };
+    var next = null;
+    for (var i = 0; i < levels.length; i++) {
+      if (miles >= levels[i].miles) { cur = levels[i]; next = levels[i + 1] || null; }
+    }
+    return { level: cur.level || 1, name: cur.name || "临时补给点", miles: miles, next: next };
+  };
+
+  Progress.prototype.supplyTheme = function () {
+    var sc = this.supplyCfg(), themes = sc.themes || [];
+    var idx = (this.state.supply && this.state.supply.themeIndex) || 0;
+    return { themeIndex: idx, theme: themes[idx % themes.length] || { name: "月球地标", badges: [] }, cycle: Math.floor(idx / Math.max(1, themes.length)) };
+  };
+
+  Progress.prototype.supplyBadgeKey = function (themeIndex, badgeIdx) { return themeIndex + "-" + badgeIdx; };
+
+  Progress.prototype.supplyBadgeProgress = function () {
+    var info = this.supplyTheme(), total = (info.theme.badges || []).length, got = 0;
+    for (var i = 0; i < total; i++) if (this.state.supply.badges[this.supplyBadgeKey(info.themeIndex, i)]) got += 1;
+    return { themeName: info.theme.name, total: total, got: got, badges: info.theme.badges || [], themeIndex: info.themeIndex };
+  };
+
+  // 开一箱补给舱（每个分享动作调用一次）：里程 +1、按补给站等级发奖、纪念章优先出未收集、集齐发月神礼包并切主题
+  Progress.prototype.supplyOpen = function (rng) {
+    rng = typeof rng === "function" ? rng : Math.random;
+    var sc = this.supplyCfg(), s = this.state.supply;
+    var beforeLvl = this.supplyLevelInfo().level;
+    s.miles = (s.miles || 0) + 1;
+    s.opened = (s.opened || 0) + 1;
+    var after = this.supplyLevelInfo();
+    var lvl = after.level;
+    // 矿石：oreMin..oreMax + (lvl-1)*orePerLevel
+    var lo = sc.oreMin, hi = sc.oreMax + (lvl - 1) * (sc.orePerLevel || 1);
+    var ore = lo + Math.floor(rng() * (hi - lo + 1));
+    var coupon = rng() < ((sc.couponChance || 0) + (lvl - 1) * (sc.couponPerLevel || 0));
+    var part = rng() < ((sc.partChance || 0) + (lvl - 1) * (sc.partPerLevel || 0));
+    var badgeHit = rng() < ((sc.badgeChance || 0) + (lvl - 1) * (sc.badgePerLevel || 0));
+    var badge = null, gift = false, giftInfo = null;
+    if (badgeHit) {
+      var info = this.supplyTheme(), badges = info.theme.badges || [];
+      var missing = [];
+      for (var i = 0; i < badges.length; i++) if (!s.badges[this.supplyBadgeKey(info.themeIndex, i)]) missing.push(i);
+      if (missing.length) {
+        var bi = missing[Math.floor(rng() * missing.length)];
+        s.badges[this.supplyBadgeKey(info.themeIndex, bi)] = true;
+        badge = { index: bi, name: badges[bi], dup: false, theme: info.theme.name };
+        // 集齐本轮 → 月神礼包 + 切下一主题
+        var all = true;
+        for (var j = 0; j < badges.length; j++) if (!s.badges[this.supplyBadgeKey(info.themeIndex, j)]) { all = false; break; }
+        if (all && badges.length > 0) {
+          var g = sc.gift || { ore: 50, parts: 2, coupons: 1 };
+          s.themeIndex = info.themeIndex + 1;
+          s.gifts = (s.gifts || 0) + 1;
+          ore += g.ore || 0; this.state.parts += g.parts || 0; s.coupons += g.coupons || 0;
+          gift = true; giftInfo = { ore: g.ore || 0, parts: g.parts || 0, coupons: g.coupons || 0, theme: info.theme.name, nextTheme: this.supplyTheme().theme.name };
+        }
+      } else {
+        ore += sc.badgeDupOre || 3;
+        badge = { index: -1, name: "重复纪念章", dup: true, theme: info.theme.name };
+      }
+    }
+    this.state.ore += ore;
+    s.totalOre = (s.totalOre || 0) + ore;
+    if (part) this.state.parts += 1;
+    if (coupon) s.coupons += 1;
+    this.state.shareStats.boxes = (this.state.shareStats.boxes || 0) + 1;
+    this.save();
+    return {
+      ore: ore, part: part ? 1 : 0, coupon: coupon ? 1 : 0, badge: badge, gift: gift, giftInfo: giftInfo,
+      levelBefore: beforeLvl, levelAfter: lvl, levelUp: after.level > beforeLvl ? { from: beforeLvl, to: after.level, name: after.name } : null,
+      progress: this.supplyBadgeProgress(), levelInfo: after
+    };
   };
 
   root.Lunar = root.Lunar || {};

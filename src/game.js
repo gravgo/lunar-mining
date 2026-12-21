@@ -10,8 +10,11 @@
     this.cfg = cfg;
     this.progress = progress || null;
     this.phases = Object.freeze({ HANGAR: "HANGAR", MAP: "MAP", COUNTDOWN: "COUNTDOWN", FLYING: "FLYING", RESULT: "RESULT" });
-    this.zoneId = (progress && progress.state && progress.state.lastZone) || cfg.startZone || (cfg.zoneOrder && cfg.zoneOrder[0]);
+    // v2.4：取消选矿区，矿区由飞船外观等级实时派生（Lv.1-2 静海 / 3-4 澄海 / 5-6 风暴洋 / 7-8 雨海 / 9 南极）
+    this.zoneId = (progress && progress.autoZoneId) ? progress.autoZoneId() : ((progress && progress.state && progress.state.lastZone) || cfg.startZone || (cfg.zoneOrder && cfg.zoneOrder[0]));
     if (!cfg.zones || !cfg.zones[this.zoneId]) this.zoneId = cfg.startZone || (cfg.zoneOrder && cfg.zoneOrder[0]);
+    this.nearGroundActive = false; // v2.4：本帧是否处于近月精控区
+    this.lastZoneChange = null; // v2.4：最近一次自动切矿区 {from,to}
     this.phase = this.phases.HANGAR;
     this.round = 0;
     this.accum = 0;
@@ -67,10 +70,36 @@
     return { ok: true, zoneId: id };
   };
 
+  // v2.4：按当前飞船等级自动同步矿区；返回 {from,to}（发生切换时）或 null
+  Game.prototype.syncAutoZone = function () {
+    if (!this.progress || !this.progress.autoZoneId) return null;
+    var id = this.progress.autoZoneId();
+    if (!this.cfg.zones || !this.cfg.zones[id]) return null;
+    if (id === this.zoneId) return null;
+    var from = this.zoneId;
+    this.zoneId = id;
+    this.progress.state.lastZone = id;
+    this.progress.save();
+    this.lastZoneChange = { from: from, to: id, name: this.cfg.zones[id].name, tier: this.progress.shipTier() };
+    this._emit("zone_auto", { from: from, to: id, zoneId: id, name: this.cfg.zones[id].name, tier: this.progress.shipTier() });
+    return this.lastZoneChange;
+  };
+
+  // v2.4：本局限时（按飞船外观等级 120 → 30 秒）
+  Game.prototype.timeLimit = function () {
+    if (this.cfg.timeLimitsByTier && this.cfg.timeLimitsByTier.length) {
+      var tier = (this.progress && this.progress.shipTier) ? this.progress.shipTier() : 1;
+      var i = Math.max(1, Math.min(this.cfg.timeLimitsByTier.length, tier)) - 1;
+      return this.cfg.timeLimitsByTier[i];
+    }
+    return this.cfg.physics.timeLimit;
+  };
+
   Game.prototype.goHangar = function () {
     if (this.isRunning()) return { ok: false, code: "already_running" };
     this.phase = this.phases.HANGAR;
     this._resetInput();
+    this.syncAutoZone();
     this._emit("screen", { screen: "hangar" });
     return { ok: true };
   };
@@ -130,6 +159,7 @@
 
   Game.prototype.startRound = function (seed) {
     if (this.isRunning()) return { ok: false, code: "already_running" };
+    this.syncAutoZone();
     var zone = this.zone();
     if (!zone) return { ok: false, code: "no_zone" };
     if (this.progress && !this.progress.isUnlocked(this.zoneId)) return { ok: false, code: "locked" };
@@ -139,6 +169,7 @@
   // R「重开本次着陆」：倒计时 / 着陆中可用；立即作废本局（不扣维修费、不计成绩、不加着陆次数），同矿区换新地形重开
   Game.prototype.restartRound = function (seed) {
     if (!this.isRunning()) return { ok: false, code: "not_running" };
+    this.syncAutoZone();
     var zone = this.zone();
     if (!zone) return { ok: false, code: "no_zone" };
     this.successStreak = 0; // R 重开清零连胜（不算失败，failCount 不变）
@@ -166,10 +197,15 @@
     var fb = this.cfg.feedback || {};
     var fun = { pool: "", line: "", label: "", tag: "", firstLine: "", extra: "", extraBadge: "", combo: false };
     if (success) {
-      var st = stars >= 3 ? "three" : (stars === 2 ? "two" : "one");
+      // v2.4：五星评价（five / four / three / two / one）
+      var st = stars >= 5 ? "five" : (stars === 4 ? "four" : (stars === 3 ? "three" : (stars === 2 ? "two" : "one")));
+      if (!(fb.copy && fb.copy[st] && fb.copy[st].length)) st = stars >= 3 ? "three" : (stars === 2 ? "two" : "one");
       fun.pool = st;
       fun.line = this._pickCopy(st, 0);
-      fun.label = stars >= 3 ? "★★★ 完美着陆" : (stars === 2 ? "★★ 漂亮着陆" : "★ 着陆成功");
+      var sr = this.cfg.starRules || {};
+      var titles = { 5: (sr.five && sr.five.title) || "月神级完美着陆", 4: (sr.four && sr.four.title) || "大师级降落", 3: (sr.three && sr.three.title) || "漂亮着陆", 2: (sr.two && sr.two.title) || "稳了", 1: (sr.one && sr.one.title) || "着陆成功" };
+      var starMarks = "★★★★★".slice(0, Math.max(1, Math.min(5, stars)));
+      fun.label = starMarks + " " + titles[Math.max(1, Math.min(5, stars))];
       fun.tag = "success";
       fun.combo = this.successStreak > 0 && this.successStreak % 3 === 0;
       if (this.result && this.result.rewards && this.result.rewards.firstClear) {
@@ -234,25 +270,80 @@
     this._finish(success, reasons, collision);
   };
 
+  // v2.4：距离下一颗星还差什么（用于结算提示）
+  Game.prototype._starGap = function (stars, vy, vx, offset, halfW, fuel) {
+    if (stars >= 5) return "";
+    var sr = this.cfg.starRules || {};
+    var next = stars + 1;
+    var key = ["", "", "two", "three", "four", "five"][next] || "five";
+    var rule = sr[key] || { vy: 28, vx: 18, offsetRatio: 0.2, minFuel: 15 };
+    var parts = [];
+    if (vy > rule.vy) parts.push("垂速 −" + Math.ceil(vy - rule.vy));
+    if (vx > rule.vx) parts.push("横速 −" + Math.ceil(vx - rule.vx));
+    var maxOff = halfW * rule.offsetRatio;
+    if (offset > maxOff) parts.push("偏差 −" + Math.ceil(offset - maxOff) + "px");
+    if (rule.minFuel && fuel < rule.minFuel) parts.push("余油再留 " + Math.max(1, Math.ceil(rule.minFuel - fuel)) + " L");
+    if (!parts.length) return "";
+    return "距 " + next + "★：" + parts.join("、");
+  };
+
+  // v2.4：失败损坏评估（轻 / 中 / 重 + 超时紧急回收），维修费 = 矿区基础 × 船体等级系数 × 损坏系数
+  Game.prototype._assessDamage = function (timeout, hitByMeteor, vy, vx) {
+    var cfg = this.cfg, zone = this.zone() || {}, params = this.physics.params;
+    var rc = cfg.repair || { tierMultPerLevel: 0.08, light: 0.6, mid: 1.0, heavy: 1.6, timeout: 0.3, lightMaxR: 1.2, heavyMinR: 1.8 };
+    var tier = (this.progress && this.progress.shipTier) ? this.progress.shipTier() : 1;
+    var base = zone.repairCost || 0;
+    var tierMult = 1 + (rc.tierMultPerLevel != null ? rc.tierMultPerLevel : 0.08) * (tier - 1);
+    var code = "mid", label = "中度损坏", r = null, coeff = 1;
+    if (timeout) { code = "timeout"; label = "超时 · 紧急回收"; coeff = rc.timeout != null ? rc.timeout : 0.3; }
+    else if (hitByMeteor) { code = "heavy"; label = "重度损坏"; coeff = rc.heavy != null ? rc.heavy : 1.6; }
+    else {
+      var denom = Math.sqrt((params.safeMaxVy || 1) * (params.safeMaxVy || 1) + (params.safeMaxVx || 1) * (params.safeMaxVx || 1));
+      r = Math.sqrt(vy * vy + vx * vx) / Math.max(1, denom);
+      if (r <= (rc.lightMaxR != null ? rc.lightMaxR : 1.2)) { code = "light"; label = "轻度损坏"; coeff = rc.light != null ? rc.light : 0.6; }
+      else if (r <= (rc.heavyMinR != null ? rc.heavyMinR : 1.8)) { code = "mid"; label = "中度损坏"; coeff = rc.mid != null ? rc.mid : 1.0; }
+      else { code = "heavy"; label = "重度损坏"; coeff = rc.heavy != null ? rc.heavy : 1.6; }
+    }
+    var cost = 0;
+    if (base > 0) {
+      if (this.progress && this.progress.repairCost) cost = this.progress.repairCost(this.zoneId, code, tier);
+      else cost = Math.max(1, Math.round(base * tierMult * coeff));
+    }
+    return {
+      code: code, label: label, r: r, coeff: coeff, base: base, tier: tier, tierMult: tierMult, cost: cost,
+      detail: "损坏程度：" + label + " · 维修费 -" + cost + " 矿石（" + (zone.name || "") + "基础 " + base + " × Lv." + tier + " 船体 " + tierMult.toFixed(2) + " × " + label + " " + coeff + "）"
+    };
+  };
+
   Game.prototype._finish = function (success, reasons, collision) {
-    var p = this.physics, sr = this.cfg.starRules;
+    var p = this.physics, sr = this.cfg.starRules || {};
     reasons = reasons || [];
     var vy = Math.abs(p.vy), vx = Math.abs(p.vx);
     var offset = Math.abs(p.x - this.terrain.safe.center);
     var halfW = this.terrain.safe.width / 2;
     var timeout = !success && !collision && reasons.some(function (r) { return String(r).indexOf("任务超时") >= 0; });
     var hitByMeteor = !success && reasons.some(function (r) { return String(r).indexOf("被陨石击中") >= 0; });
-    var stars = 0;
+    var trigger = !success && collision && collision.meteor;
+    if (trigger) hitByMeteor = true;
+    var stars = 0, starGap = "";
     if (success) {
-      var t3 = (sr && sr.three) || { vy: 45, vx: 30, offsetRatio: 0.35, minFuel: 15 };
-      var t2 = (sr && sr.two) || { vy: 65, vx: 45, offsetRatio: 0.6 };
-      if (vy <= t3.vy && vx <= t3.vx && offset <= halfW * t3.offsetRatio && p.fuel >= (t3.minFuel || 0)) stars = 3;
+      // v2.4 五星：从高到低匹配，星级门槛不随装备放宽
+      var t5 = sr.five || { vy: 28, vx: 18, offsetRatio: 0.20, minFuel: 15 };
+      var t4 = sr.four || { vy: 40, vx: 26, offsetRatio: 0.35, minFuel: 12 };
+      var t3 = sr.three || { vy: 55, vx: 36, offsetRatio: 0.52 };
+      var t2 = sr.two || { vy: 72, vx: 48, offsetRatio: 0.70 };
+      if (vy <= t5.vy && vx <= t5.vx && offset <= halfW * t5.offsetRatio && p.fuel >= (t5.minFuel || 0)) stars = 5;
+      else if (vy <= t4.vy && vx <= t4.vx && offset <= halfW * t4.offsetRatio && p.fuel >= (t4.minFuel || 0)) stars = 4;
+      else if (vy <= t3.vy && vx <= t3.vx && offset <= halfW * t3.offsetRatio) stars = 3;
       else if (vy <= t2.vy && vx <= t2.vx && offset <= halfW * t2.offsetRatio) stars = 2;
       else stars = 1;
+      starGap = this._starGap(stars, vy, vx, offset, halfW, p.fuel);
     }
     var zone = this.zone() || {};
+    var damage = success ? null : this._assessDamage(timeout, hitByMeteor, vy, vx);
     this.result = {
       success: success, stars: stars,
+      starGap: starGap,
       reasons: reasons.slice(),
       reasonText: reasons.length ? reasons.join("、") : "稳稳落在着陆区",
       timeout: timeout,
@@ -260,12 +351,16 @@
       dodged: this.meteorField ? this.meteorField.dodged : 0,
       nearMiss: this.meteorField ? this.meteorField.nearMiss : 0,
       shipTier: (this.progress && this.progress.shipTier) ? this.progress.shipTier() : 1,
+      shipName: (this.progress && this.progress.displayShipName) ? this.progress.displayShipName() : "",
+      timeLimit: this.timeLimit(),
       elapsed: this.elapsed, fuelLeft: p.fuel, fuelMax: p.fuelMax,
       vy: p.vy, vx: p.vx, impactSpeed: Math.sqrt(p.vy * p.vy + p.vx * p.vx), offset: offset,
       zone: this.terrain.zoneAt(p.x), x: p.x, y: p.y,
       round: this.round, zoneId: this.zoneId, zoneName: zone.name || "",
       seed: this.terrain.seed,
       collisionGroundY: collision && collision.groundY != null ? collision.groundY : null,
+      damage: damage,
+      repairCost: success ? 0 : (damage ? damage.cost : 0),
       rewards: null,
       fun: null
     };
@@ -294,7 +389,14 @@
     if (this.phase !== this.phases.FLYING) return;
 
     this.elapsed += dt;
-    this.physics.step(dt, this.input, {});
+    // v2.4 近月精控：离月面 ≤ nearGroundHeight 时，主推/侧推输出 ×(1−P)，并附加近月横向阻尼
+    var gp = this.physics.params;
+    var groundY = this.terrain.groundY(this.physics.x);
+    var altitude = groundY - this.physics.y;
+    var near = gp.nearGroundPrecision > 0 && altitude <= (gp.nearGroundHeight || 260) && altitude >= -4;
+    this.nearGroundActive = near;
+    var stepMods = near ? { thrustScale: 1 - gp.nearGroundPrecision, strafeScale: 1 - gp.nearGroundPrecision, dampAdd: gp.nearGroundDamp || 0 } : {};
+    this.physics.step(dt, this.input, stepMods);
 
     // v2.3：先步进陨石（预警 / 下落 / 碰撞），再判定着陆碰撞
     if (this.meteorField) {
@@ -318,7 +420,7 @@
     var col = this.physics.checkCollision(this.terrain);
     if (col) { this._judgeLanding(col); return; }
 
-    if (this.elapsed >= cfg.physics.timeLimit) {
+    if (this.elapsed >= this.timeLimit()) {
       this._finish(false, ["任务超时，燃料即将耗尽"], null);
     }
   };

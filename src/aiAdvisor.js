@@ -1,260 +1,120 @@
-// 登陆月球 v2.3 · 离线 AI 升级助手（规则引擎，零 Token / 零联网）
-// 输入：配置 + 当前进度存档 + 目标矿区 → 输出：主建议、备选、理由、预算/缺口、最快补齐矿区、连升计划
-// 绝不偷偷扣资源：只调用 progress.upgrade()（与手动点击完全同一条通路）
+// 登陆月球 v2.4 · 离线 AI 升级助手（规则引擎，极简：一枚大开关，按性价比自动升级）
+// 绝不偷偷扣资源：只调用 progress.upgrade()（与手动点击完全同一条通路），一次批量升级合并成一张「升级战报」
 (function (root) {
   "use strict";
 
   var DEFAULT_ORDER = ["engine", "tank", "gear", "stabilizer", "rcs", "drill"];
-  var DEFAULT_WEIGHTS = { engine: 1.0, tank: 0.85, gear: 0.9, stabilizer: 0.8, rcs: 0.85, drill: 0.75 };
-  var DEFAULT_ADJUST = { heavyGravity: 135, narrowSafe: 110, meteorTier: 3, unlockGapScore: 2, lowOreRatio: 0.5 };
+  var DEFAULT_WEIGHTS = { engine: 1.0, tank: 1.0, gear: 1.05, stabilizer: 0.95, rcs: 0.95, drill: 0.9 };
+  var MAX_AUTO_STEPS = 48;
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function viewFromProgress(progress) {
-    var st = progress.state || {};
-    return { ore: st.ore || 0, parts: st.parts || 0, levels: clone(st.levels || {}), cleared: clone(st.cleared || {}), lastZone: st.lastZone || "calm" };
-  }
-  function partLv(view, id) { return (view.levels && view.levels[id]) || 1; }
+  function orderOf(cfg) { return cfg.partOrder || DEFAULT_ORDER; }
+  function maxLvOf(cfg) { return cfg.partMaxLevel || 9; }
+  function partLv(levels, id) { return (levels && levels[id]) || 1; }
   function scoreOf(cfg, levels) {
-    var s = 0, order = cfg.partOrder || DEFAULT_ORDER;
-    for (var i = 0; i < order.length; i++) s += (levels[order[i]] || 1);
+    var s = 0, order = orderOf(cfg);
+    for (var i = 0; i < order.length; i++) s += partLv(levels, order[i]);
     return s;
   }
-  function maxScoreOf(cfg) { return (cfg.partOrder || DEFAULT_ORDER).length * (cfg.partMaxLevel || 9); }
+  function maxScoreOf(cfg) { return orderOf(cfg).length * maxLvOf(cfg); }
+
+  function tierOfScore(cfg, score) {
+    var th = (cfg.shipLevels && cfg.shipLevels.thresholds) || [6, 12, 18, 24, 30, 36, 42, 48, 54];
+    var t = 1;
+    for (var i = 0; i < th.length; i++) if (score >= th[i]) t = i + 1;
+    return Math.max(1, Math.min(th.length, t));
+  }
+  function tierToZone(cfg, tier) {
+    var map = cfg.zoneByTier || ["calm", "calm", "hills", "hills", "storm", "storm", "rain", "rain", "south"];
+    var i = Math.max(1, Math.min(map.length, tier)) - 1;
+    return map[i] || "calm";
+  }
+
+  // 升级花费（与 Progress.upgradeCost 完全一致）：lv→lv+1
   function costAt(cfg, id, lv) {
-    var maxLv = cfg.partMaxLevel || 9;
+    var maxLv = maxLvOf(cfg);
     if (!cfg.parts || !cfg.parts[id] || lv >= maxLv) return null;
-    var u = cfg.upgrade || { oreBase: 20, orePow: 1.3, partsFromLevel: 4, partsStep: 1 };
-    var ore = Math.round((u.oreBase || 20) * Math.pow(lv, u.orePow != null ? u.orePow : 1.3));
+    var u = cfg.upgrade || { oreBase: 20, orePow: 1.35, partsFromLevel: 4, partsMult: 1.2 };
+    var ore = Math.round((u.oreBase || 20) * Math.pow(lv, u.orePow != null ? u.orePow : 1.35));
     var pFrom = u.partsFromLevel != null ? u.partsFromLevel : 4;
-    var parts = lv >= pFrom ? (lv - pFrom + 1) * (u.partsStep || 1) : 0;
+    var parts = lv >= pFrom ? Math.floor((lv - pFrom + 1) * (u.partsMult != null ? u.partsMult : 1.2)) : 0;
     return { ore: ore, parts: parts };
   }
+
+  // 本局属性（与 Progress.shipStats 完全一致）
   function statsFor(cfg, levels) {
     var p = cfg.physics, m = cfg.modifiers;
-    var e = (levels.engine || 1) - 1, t = (levels.tank || 1) - 1, g = (levels.gear || 1) - 1;
-    var st = (levels.stabilizer || 1) - 1, r = (levels.rcs || 1) - 1;
+    var e = partLv(levels, "engine") - 1, t = partLv(levels, "tank") - 1, g = partLv(levels, "gear") - 1;
+    var st = partLv(levels, "stabilizer") - 1, r = partLv(levels, "rcs") - 1, d = partLv(levels, "drill") - 1;
     return {
-      thrust: p.thrust * (1 + m.engineThrustPerLevel * e),
-      fuelPushPerSec: Math.max(m.minPushFuelPerSec, p.fuelPushPerSec - m.engineFuelSavePerLevel * e),
-      fuelMax: p.fuelMax + m.tankFuelPerLevel * t,
-      safeMaxVy: p.safeMaxVy + m.gearVyPerLevel * g,
-      safeMaxVx: p.safeMaxVx + m.gearVxPerLevel * g,
-      strafeDamp: p.strafeDamp + m.stabilizerDampPerLevel * st,
-      strafeAccel: p.strafeAccel + m.rcsAccelPerLevel * r
+      thrust: p.thrust * Math.pow(m.engineThrustMultPerLevel || 1.10, e),
+      fuelPushPerSec: p.fuelPushPerSec * Math.pow(m.engineFuelMultPerLevel || 1.05, e),
+      fuelMax: (m.tankFuelBase != null ? m.tankFuelBase : 60) * Math.pow(m.tankFuelMultPerLevel || 1.25, t),
+      safeMaxVy: p.safeMaxVy + (m.gearVyPerLevel != null ? m.gearVyPerLevel : 4) * g,
+      safeMaxVx: p.safeMaxVx + (m.gearVxPerLevel != null ? m.gearVxPerLevel : 3) * g,
+      strafeDamp: p.strafeDamp + (m.stabilizerDampPerLevel != null ? m.stabilizerDampPerLevel : 0.08) * st,
+      strafeAccel: p.strafeAccel * Math.pow(m.rcsAccelMultPerLevel || 1.08, r),
+      fuelStrafePerSec: p.fuelStrafePerSec * Math.pow(m.rcsFuelMultPerLevel || 1.03, r),
+      nearGroundPrecision: (m.nearGroundPrecisionPerLevel || 0.04) * g,
+      nearGroundDamp: (m.nearGroundDampPerLevel || 0.06) * st,
+      drillOrePct: (m.drillOrePerLevel || 0.10) * d
     };
   }
-  function statsWithPart(cfg, view, id, lv) {
-    var lvls = clone(view.levels);
-    lvls[id] = lv;
-    return statsFor(cfg, lvls);
+  function statsWithPart(cfg, lvls, id, lv) {
+    var c = clone(lvls); c[id] = lv;
+    return statsFor(cfg, c);
   }
+
   // 相对收益（无单位，用于性价比对比）
-  function benefitFor(cfg, view, id, lv) {
-    var cur = statsFor(cfg, view.levels);
-    var next = statsWithPart(cfg, view, id, lv + 1);
+  function benefitFor(cfg, lvls, id, lv) {
+    var cur = statsFor(cfg, lvls), next = statsWithPart(cfg, lvls, id, lv + 1);
     if (id === "engine") {
-      var b1 = (next.thrust - cur.thrust) / Math.max(1, cur.thrust);
-      var b2 = (cur.fuelPushPerSec - next.fuelPushPerSec) / Math.max(0.01, cur.fuelPushPerSec);
-      return b1 * 0.6 + b2 * 0.4;
+      var effNow = next.thrust / Math.max(0.01, next.fuelPushPerSec);
+      var effCur = cur.thrust / Math.max(0.01, cur.fuelPushPerSec);
+      return (effNow - effCur) / Math.max(0.01, effCur) + 0.02; // 净效率 ≈ +4.8%/级
     }
     if (id === "tank") return (next.fuelMax - cur.fuelMax) / Math.max(1, cur.fuelMax);
-    if (id === "gear") return 0.5 * (next.safeMaxVy - cur.safeMaxVy) / Math.max(1, cur.safeMaxVy) + 0.5 * (next.safeMaxVx - cur.safeMaxVx) / Math.max(1, cur.safeMaxVx);
-    if (id === "stabilizer") return (next.strafeDamp - cur.strafeDamp) / Math.max(0.01, cur.strafeDamp);
-    if (id === "rcs") return (next.strafeAccel - cur.strafeAccel) / Math.max(1, cur.strafeAccel);
-    if (id === "drill") {
-      var per = (cfg.modifiers && cfg.modifiers.drillOrePerLevel) || 0.12;
-      var b = per / (1 + per * (lv - 1));
-      // 4、7、9 级跨档额外零件奖励折算
-      if (lv + 1 === 4 || lv + 1 === 7 || (lv + 1 === 9 && (cfg.modifiers.drillPartsLevel9Bonus || 1) > 0)) b += 0.12;
+    if (id === "gear") {
+      var b = 0.35 * (next.safeMaxVy - cur.safeMaxVy) / Math.max(1, cur.safeMaxVy)
+        + 0.35 * (next.safeMaxVx - cur.safeMaxVx) / Math.max(1, cur.safeMaxVx)
+        + 0.50 * (next.nearGroundPrecision - cur.nearGroundPrecision) / 0.04 * 0.08;
       return b;
+    }
+    if (id === "stabilizer") return (next.strafeDamp - cur.strafeDamp) / Math.max(0.01, cur.strafeDamp);
+    if (id === "rcs") {
+      var a = (next.strafeAccel - cur.strafeAccel) / Math.max(1, cur.strafeAccel);
+      var f = (next.fuelStrafePerSec - cur.fuelStrafePerSec) / Math.max(0.01, cur.fuelStrafePerSec);
+      return a - f * 0.5;
+    }
+    if (id === "drill") {
+      var per = (cfg.modifiers && cfg.modifiers.drillOrePerLevel) || 0.10;
+      var b2 = per / (1 + per * (lv - 1));
+      var nextLv = lv + 1;
+      var pl = (cfg.modifiers && cfg.modifiers.drillPartsLevels) || [4, 6, 8];
+      if (pl.indexOf(nextLv) >= 0) b2 += 0.14;
+      if (nextLv === 9) b2 += 0.18;
+      return b2;
     }
     return 0.01;
   }
-  function zoneUnlocked(cfg, view, zid) {
-    var z = cfg.zones[zid];
-    return !!z && scoreOf(cfg, view.levels) >= (z.unlockScore || 0);
-  }
-  function nextLockedZone(cfg, view) {
-    var order = cfg.zoneOrder || Object.keys(cfg.zones || {});
-    var sc = scoreOf(cfg, view.levels);
-    for (var i = 0; i < order.length; i++) {
-      var z = cfg.zones[order[i]];
-      if (z && sc < (z.unlockScore || 0)) return { id: order[i], zone: z, unlockScore: z.unlockScore || 0, gap: (z.unlockScore || 0) - sc };
-    }
-    return null;
-  }
-  // 从当前进度估算升到目标评分的最小花费（贪心最便宜可升项）
-  function estimateCostToScore(cfg, view, targetScore) {
-    var sim = { ore: 0, parts: 0, levels: clone(view.levels), cleared: view.cleared, lastZone: view.lastZone };
-    var order = cfg.partOrder || DEFAULT_ORDER;
-    var ai = cfg.aiUpgrade || {};
-    var partW = ai.costPartWeight != null ? ai.costPartWeight : 25;
-    var sum = { ore: 0, parts: 0 };
-    for (var it = 0; it < 80; it++) {
-      if (scoreOf(cfg, sim.levels) >= targetScore) break;
-      var best = null;
-      for (var i = 0; i < order.length; i++) {
-        var id = order[i];
-        var lv = sim.levels[id] || 1;
-        var c = costAt(cfg, id, lv);
-        if (!c) continue;
-        var cs = c.ore + c.parts * partW;
-        if (!best || cs < best.cs) best = { id: id, cost: c, cs: cs, lv: lv };
-      }
-      if (!best) break;
-      sum.ore += best.cost.ore; sum.parts += best.cost.parts;
-      sim.levels[best.id] = best.lv + 1;
-    }
-    return sum;
-  }
-  function rewardFor(cfg, view, zid, stars) {
-    var z = cfg.zones && cfg.zones[zid];
-    if (!z) return null;
-    var e = cfg.economy || { starMult: [1, 1.3, 1.6] };
-    var m = cfg.modifiers || {};
-    var s = Math.max(1, Math.min(3, stars || 3));
-    var mult = e.starMult[s - 1] || 1;
-    var drillLv = partLv(view, "drill");
-    var pct = (m.drillOrePerLevel || 0.12) * (drillLv - 1);
-    var ore = Math.round(z.baseOre * mult * (1 + pct));
-    var dp = Math.floor((drillLv - 1) / (m.drillPartsEvery || 3));
-    if (drillLv >= 9) dp += (m.drillPartsLevel9Bonus != null ? m.drillPartsLevel9Bonus : 1);
-    var parts = (z.baseParts || 0) + (s >= 3 ? 1 : 0) + dp;
-    return { ore: ore, parts: parts };
-  }
-  function farmZoneFor(cfg, view, gap) {
-    if (!gap || (gap.ore <= 0 && gap.parts <= 0)) return null;
-    var order = cfg.zoneOrder || Object.keys(cfg.zones || {});
-    var sc = scoreOf(cfg, view.levels);
-    var best = null;
-    for (var i = 0; i < order.length; i++) {
-      var zid = order[i], z = cfg.zones[zid];
-      if (!z || sc < (z.unlockScore || 0)) continue;
-      var rw = rewardFor(cfg, view, zid, 3);
-      if (!rw) continue;
-      var runsOre = gap.ore > 0 ? Math.ceil(gap.ore / Math.max(1, rw.ore)) : 0;
-      var runsParts = gap.parts > 0 ? (rw.parts > 0 ? Math.ceil(gap.parts / rw.parts) : 999) : 0;
-      var runs = Math.max(runsOre, runsParts);
-      if (runs < 1) runs = 1;
-      if (!best || runs < best.runs || (runs === best.runs && rw.ore > best.ore) || (runs === best.runs && rw.ore === best.ore && (z.tier || 0) > best.tier)) {
-        best = { id: zid, name: z.name, ore: rw.ore, parts: rw.parts, runs: runs, tier: z.tier || 0 };
-      }
-    }
-    return best;
-  }
 
-  function reasonOf(cfg, view, zone, zoneId, pick, ctx, gap, farmZone, allMaxed) {
-    if (allMaxed) return "全部部件已到 Lv." + (cfg.partMaxLevel || 9) + "，月神号完工！去南极-艾特肯拿个 3★ 收官吧";
-    if (!pick) return "";
-    if (!pick.canAfford) {
-      var s = "还差 ";
-      var parts = [];
-      if (gap.ore > 0) parts.push(gap.ore + " 矿石");
-      if (gap.parts > 0) parts.push(gap.parts + " 零件");
-      s += parts.join(" + ");
-      if (farmZone) s += "；去" + farmZone.name + " 3★ 约 " + farmZone.ore + " 矿石 + " + farmZone.parts + " 零件/局（" + farmZone.runs + " 局可补齐）";
-      return s;
-    }
-    var name = pick.name;
-    if (pick.id === "drill" && ctx.partsZero && ctx.anyNeedParts) {
-      return "零件不够了：钻探机到 Lv.4 每局多 1 零件（Lv.7、Lv.9 还有 +1），先补零件最划算";
-    }
-    if (pick.id === "rcs" && ctx.meteor) {
-      return "陨石区更吃机动：" + (zone.tier || 1) + " 级矿区起陨石增多，侧推加速每级 +" + ((cfg.modifiers && cfg.modifiers.rcsAccelPerLevel) || 25) + " 性价比最高";
-    }
-    if (pick.id === "engine" && ctx.heavy) {
-      return "推力是当前瓶颈：" + zone.name + "重力 " + zone.gravity + "，引擎每级推力 +" + Math.round(((cfg.modifiers && cfg.modifiers.engineThrustPerLevel) || 0.08) * 100) + "%、耗油 −" + ((cfg.modifiers && cfg.modifiers.engineFuelSavePerLevel) || 0.4) + "/s";
-    }
-    if (pick.id === "drill" && ctx.lowOre) {
-      return "矿石缺口 " + (ctx.estOre || 0) + "：钻探机每级矿石 +" + Math.round(((cfg.modifiers && cfg.modifiers.drillOrePerLevel) || 0.12) * 100) + "%，先滚大雪球再升级";
-    }
-    if (ctx.gapUnlock && ctx.cheapestId === pick.id && ctx.nextUnlock) {
-      return "还差 " + ctx.nextUnlock.gap + " 评分就能解锁" + ctx.nextUnlock.zone.name + "，升最便宜的" + name + "最划算";
-    }
-    if ((pick.id === "stabilizer" || pick.id === "gear") && ctx.narrow) {
-      return "着陆区只有 " + zone.safeWidth + "px：" + (pick.id === "stabilizer" ? "稳定器自动刹停每级 +" + ((cfg.modifiers && cfg.modifiers.stabilizerDampPerLevel) || 0.12) + "/s，帮你把横移收住" : "起落架每级安全垂速 +" + ((cfg.modifiers && cfg.modifiers.gearVyPerLevel) || 5) + "、横速 +" + ((cfg.modifiers && cfg.modifiers.gearVxPerLevel) || 4) + "，落地容错更高");
-    }
-    var defaults = {
-      engine: "引擎每级推力 +" + Math.round(((cfg.modifiers && cfg.modifiers.engineThrustPerLevel) || 0.08) * 100) + "%、耗油 −" + ((cfg.modifiers && cfg.modifiers.engineFuelSavePerLevel) || 0.4) + "/s，当前性价比最高",
-      tank: "燃料舱每级燃料上限 +" + ((cfg.modifiers && cfg.modifiers.tankFuelPerLevel) || 25) + "，多留一点余量更从容",
-      gear: "起落架每级安全垂速 +" + ((cfg.modifiers && cfg.modifiers.gearVyPerLevel) || 5) + "、横速 +" + ((cfg.modifiers && cfg.modifiers.gearVxPerLevel) || 4) + "，落地容错更高",
-      stabilizer: "稳定器每级自动刹停 +" + ((cfg.modifiers && cfg.modifiers.stabilizerDampPerLevel) || 0.12) + "/s，横向收得更稳",
-      rcs: "侧推喷口每级平移加速 +" + ((cfg.modifiers && cfg.modifiers.rcsAccelPerLevel) || 25) + "，移位更跟手",
-      drill: "钻探机每级矿石 +" + Math.round(((cfg.modifiers && cfg.modifiers.drillOrePerLevel) || 0.12) * 100) + "%，长期收益最高"
-    };
-    return defaults[pick.id] || (name + " 当前性价比最高");
-  }
-
-  // 核心：对任意视图（真实进度或模拟视图）给出建议
-  function core(cfg, view, zoneId, rotate, skipBatch) {
+  // 单次评估：zone 按当前飞船等级自动派生（忽略旧 lastZone）
+  function core(cfg, view, rotate) {
     var ai = cfg.aiUpgrade || {};
     var weights = ai.weights || DEFAULT_WEIGHTS;
-    var adjust = ai.adjust || {};
-    var heavyG = adjust.heavyGravity != null ? adjust.heavyGravity : 135;
-    var narrowS = adjust.narrowSafe != null ? adjust.narrowSafe : 110;
-    var meteorT = adjust.meteorTier != null ? adjust.meteorTier : 3;
-    var gapScore = adjust.unlockGapScore != null ? adjust.unlockGapScore : 2;
-    var lowRatio = adjust.lowOreRatio != null ? adjust.lowOreRatio : 0.5;
     var partW = ai.costPartWeight != null ? ai.costPartWeight : 25;
-    var order = cfg.partOrder || DEFAULT_ORDER;
-    var maxLv = cfg.partMaxLevel || 9;
-    var zip = zoneId || view.lastZone || "calm";
-    var zone = (cfg.zones && cfg.zones[zip]) || (cfg.zones && cfg.zones.calm) || { name: zip, gravity: 130, safeWidth: 190, tier: 1 };
+    var order = orderOf(cfg), maxLv = maxLvOf(cfg);
     var score = scoreOf(cfg, view.levels);
-    var maxScore = maxScoreOf(cfg);
-    var u = cfg.upgrade || { partsFromLevel: 4 };
-
-    var ctx = { heavy: (zone.gravity || 0) >= heavyG, narrow: (zone.safeWidth || 999) <= narrowS, meteor: (zone.tier || 1) >= meteorT };
-    // 已解锁矿区里 3★ 通关比例 ≥ 一半
-    var zoneOrder = cfg.zoneOrder || Object.keys(cfg.zones || {});
-    var unlockedN = 0, cleared3N = 0;
-    for (var zi = 0; zi < zoneOrder.length; zi++) {
-      var zz = cfg.zones[zoneOrder[zi]];
-      if (zz && score >= (zz.unlockScore || 0)) {
-        unlockedN++;
-        if ((view.cleared && view.cleared[zoneOrder[zi]]) >= 3) cleared3N++;
-      }
-    }
-    ctx.clearHalf = unlockedN > 0 && (cleared3N / unlockedN) >= 0.5;
-    ctx.nextUnlock = nextLockedZone(cfg, view);
-    ctx.gapUnlock = !!ctx.nextUnlock && ctx.nextUnlock.gap <= gapScore;
-    ctx.estOre = ctx.nextUnlock ? estimateCostToScore(cfg, view, ctx.nextUnlock.unlockScore).ore : 0;
-    ctx.lowOre = !!ctx.nextUnlock && view.ore < ctx.estOre * lowRatio;
-    // 零件为 0 且存在需要零件的升级（已有部件 ≥ partsFromLevel 且未满级）
-    var pFrom = u.partsFromLevel != null ? u.partsFromLevel : 4;
-    ctx.anyNeedParts = false;
-    for (var pi = 0; pi < order.length; pi++) {
-      var plv = partLv(view, order[pi]);
-      if (plv >= pFrom && plv < maxLv) { ctx.anyNeedParts = true; break; }
-    }
-    ctx.partsZero = view.parts === 0;
-
-    // 找最便宜的待升项（用于解锁缺口加成）
-    var cheapest = null;
-    for (var ci = 0; ci < order.length; ci++) {
-      var cid = order[ci], clv = partLv(view, cid);
-      var cc = costAt(cfg, cid, clv);
-      if (!cc) continue;
-      var ccs = cc.ore + cc.parts * partW;
-      if (!cheapest || ccs < cheapest.cs) cheapest = { id: cid, cs: ccs };
-    }
-    ctx.cheapestId = cheapest ? cheapest.id : null;
-
+    var tier = tierOfScore(cfg, score);
+    var zip = tierToZone(cfg, tier);
+    var zone = (cfg.zones && cfg.zones[zip]) || { name: zip, gravity: 130, safeWidth: 190, tier: 1 };
     var items = [];
     for (var i = 0; i < order.length; i++) {
-      var id = order[i], lv = partLv(view, id);
+      var id = order[i], lv = partLv(view.levels, id);
       var cost = costAt(cfg, id, lv);
       if (!cost) continue;
-      var w = weights[id] != null ? weights[id] : 0.8;
-      if (ctx.heavy) { if (id === "engine") w += 0.15; else if (id === "tank") w += 0.10; else if (id === "gear") w += 0.05; }
-      if (ctx.narrow) { if (id === "stabilizer") w += 0.15; else if (id === "gear") w += 0.10; else if (id === "rcs") w += 0.05; }
-      if (ctx.meteor) { if (id === "rcs") w += 0.20; else if (id === "stabilizer") w += 0.10; }
-      if (ctx.clearHalf) { if (id === "gear") w -= 0.10; else if (id === "stabilizer") w -= 0.05; }
-      if (ctx.lowOre && id === "drill") w += 0.15;
-      if (ctx.partsZero && ctx.anyNeedParts && id === "drill") w += 0.25;
-      if (ctx.gapUnlock && ctx.cheapestId === id) w += 0.25;
-      w = Math.max(0.3, w);
-      var benefit = benefitFor(cfg, view, id, lv);
+      var w = weights[id] != null ? weights[id] : 0.9;
+      var benefit = benefitFor(cfg, view.levels, id, lv);
       var costScore = cost.ore + cost.parts * partW;
       var perf = benefit * w / Math.max(1, costScore) * 1000;
       items.push({
@@ -265,7 +125,6 @@
         orderIndex: i
       });
     }
-
     var allMaxed = items.length === 0;
     items.sort(function (a, b) {
       if (b.score !== a.score) return b.score - a.score;
@@ -277,97 +136,96 @@
     var n = primary.length;
     var rot = n > 0 ? (((rotate | 0) % n) + n) % n : 0;
     var pick = n > 0 ? primary[rot] : null;
-    var alternatives = [];
-    if (n > 1) {
-      for (var k = 1; k <= Math.min(2, n - 1); k++) alternatives.push(primary[(rot + k) % n]);
-    }
-    var options = [];
-    for (var oi = 0; oi < Math.min(3, n); oi++) options.push(primary[oi]);
-
-    var affordableFlag = !!(pick && pick.canAfford);
     var gap = { ore: 0, parts: 0 };
-    if (pick && !affordableFlag) {
+    if (pick && !pick.canAfford) {
       gap.ore = Math.max(0, pick.cost.ore - view.ore);
       gap.parts = Math.max(0, pick.cost.parts - view.parts);
     }
-    var farmZone = (!affordableFlag && pick) ? farmZoneFor(cfg, view, gap) : null;
-    var reason = reasonOf(cfg, view, zone, zip, pick, ctx, gap, farmZone, allMaxed);
-
-    // 连升计划（最多 maxBatch 次，每次都按最新资源重算；只对主建议 rotate=0 有意义）
-    var batchPlan = { count: 0, steps: [], totalOre: 0, totalParts: 0, fromScore: score, toScore: score };
-    if (!skipBatch && affordableFlag && rot === 0) {
-      var maxBatch = ai.maxBatch || 5;
-      var sim = { ore: view.ore, parts: view.parts, levels: clone(view.levels), cleared: view.cleared, lastZone: view.lastZone };
-      for (var bi = 0; bi < maxBatch; bi++) {
-        var r2 = core(cfg, sim, zip, 0, true);
-        if (!r2.pick || !r2.affordable) break;
-        sim.ore -= r2.pick.cost.ore;
-        sim.parts -= r2.pick.cost.parts;
-        sim.levels[r2.pick.id] = r2.pick.level + 1;
-        batchPlan.steps.push({ id: r2.pick.id, name: r2.pick.name, from: r2.pick.level, to: r2.pick.level + 1, cost: r2.pick.cost });
-        batchPlan.totalOre += r2.pick.cost.ore;
-        batchPlan.totalParts += r2.pick.cost.parts;
-      }
-      batchPlan.count = batchPlan.steps.length;
-      batchPlan.toScore = scoreOf(cfg, sim.levels);
-    }
-
     return {
-      zoneId: zip, zoneName: zone.name || zip,
-      pick: pick, options: options, optionCount: n,
-      alternatives: alternatives,
-      reason: reason, cost: pick ? pick.cost : null,
-      affordable: affordableFlag, gap: gap, farmZone: farmZone,
-      batchPlan: batchPlan, allMaxed: allMaxed,
-      score: score, maxScore: maxScore,
-      tier: tierOfScore(cfg, score), tierAfter: tierOfScore(cfg, batchPlan.toScore)
+      zoneId: zip, zoneName: zone.name || zip, tier: tier,
+      pick: pick, optionCount: n,
+      affordable: !!(pick && pick.canAfford),
+      gap: gap, allMaxed: allMaxed,
+      score: score, maxScore: maxScoreOf(cfg),
+      tierAfter: tier
     };
   }
 
-  function tierOfScore(cfg, score) {
-    if (root.Lunar && root.Lunar.ShipArt) return root.Lunar.ShipArt.tierOf(score, cfg);
-    var th = (cfg.shipLevels && cfg.shipLevels.thresholds) || [6, 12, 18, 24, 30, 36, 42, 48, 54];
-    var t = 1;
-    for (var i = 0; i < th.length; i++) if (score >= th[i]) t = i + 1;
-    return Math.max(1, Math.min(th.length, t));
+  function viewOf(progress) {
+    var st = progress.state || {};
+    return { ore: st.ore || 0, parts: st.parts || 0, levels: clone(st.levels || {}), cleared: clone(st.cleared || {}) };
   }
 
   function recommend(cfg, progress, zoneId, rotate) {
-    var view = viewFromProgress(progress);
-    return core(cfg, view, zoneId || view.lastZone || "calm", rotate || 0, false);
+    return core(cfg, viewOf(progress), rotate || 0);
   }
 
   function applyOne(cfg, progress, zoneId, rotate) {
-    var rec = recommend(cfg, progress, zoneId, rotate || 0);
+    var rec = recommend(cfg, progress, 0, rotate || 0);
     if (rec.allMaxed || !rec.pick) return { ok: false, code: "max_level" };
     if (!rec.affordable) return { ok: false, code: rec.gap.ore > 0 ? "not_enough_ore" : "not_enough_parts", gap: rec.gap, pick: rec.pick };
     var r = progress.upgrade(rec.pick.id);
     if (!r.ok) return r;
-    return { ok: true, id: r.id, name: rec.pick.name, from: rec.pick.level, to: r.level, cost: r.cost, reason: rec.reason, score: rec.score };
+    return { ok: true, id: r.id, name: rec.pick.name, from: rec.pick.level, to: r.level, cost: r.cost };
   }
 
+  // 自动按性价比连续升级（v2.4 核心）：每次重算，直到买不起 / 全部满级 / 达到 maxN（默认上限 48 次）
   function applyBatch(cfg, progress, zoneId, maxN) {
     var ai = cfg.aiUpgrade || {};
-    var limit = Math.max(1, Math.min(maxN || ai.maxBatch || 5, ai.maxBatch || 5));
+    var limit = Math.max(1, Math.min(maxN || MAX_AUTO_STEPS, MAX_AUTO_STEPS));
+    var tierBefore = progress.shipTier();
+    var scoreBefore = progress.score();
     var steps = [], totalOre = 0, totalParts = 0;
     for (var i = 0; i < limit; i++) {
-      var rec = recommend(cfg, progress, zoneId, 0);
+      var rec = recommend(cfg, progress, 0, 0);
       if (!rec.pick || !rec.affordable) break;
       var r = progress.upgrade(rec.pick.id);
       if (!r.ok) break;
       steps.push({ id: r.id, name: rec.pick.name, from: rec.pick.level, to: r.level, cost: r.cost });
       totalOre += r.cost.ore; totalParts += r.cost.parts;
     }
-    return { ok: steps.length > 0, count: steps.length, steps: steps, totalOre: totalOre, totalParts: totalParts, score: progress.score() };
+    var recEnd = recommend(cfg, progress, 0, 0);
+    return {
+      ok: steps.length > 0, count: steps.length, steps: steps, totalOre: totalOre, totalParts: totalParts,
+      score: progress.score(), scoreBefore: scoreBefore, tierBefore: tierBefore, tierAfter: progress.shipTier(),
+      allMaxed: recEnd.allMaxed,
+      next: (!recEnd.allMaxed && recEnd.pick) ? { id: recEnd.pick.id, name: recEnd.pick.name, cost: recEnd.pick.cost, gap: recEnd.gap } : null
+    };
+  }
+
+  // 状态行文案：本次自动升级 / 下一件还差 X / 全部满级
+  function statusLine(cfg, progress, lastReport) {
+    var rec = recommend(cfg, progress, 0, 0);
+    if (rec.allMaxed) return "全部部件已满级 · 月神号完工";
+    if (lastReport && lastReport.count > 0) {
+      var line = "本次自动升级 " + lastReport.count + " 次";
+      if (lastReport.tierAfter > lastReport.tierBefore) line += " · 外观升到 Lv." + lastReport.tierAfter + "！";
+      else if (lastReport.score) line += " · 评分升到 " + lastReport.score + "/" + maxScoreOf(cfg);
+      return line;
+    }
+    if (rec.pick && !rec.affordable) {
+      var g = [];
+      if (rec.gap.ore > 0) g.push(rec.gap.ore + " 矿石");
+      if (rec.gap.parts > 0) g.push(rec.gap.parts + " 零件");
+      return "下一件：" + rec.pick.name + " Lv." + rec.pick.nextLevel + "，还差 " + (g.join(" + ") || "一点资源");
+    }
+    if (rec.pick) return "已就绪：" + rec.pick.name + " Lv." + rec.pick.nextLevel + "，点开关自动升级";
+    return "全部部件已满级 · 月神号完工";
   }
 
   var AiAdvisor = {
     recommend: recommend,
     applyOne: applyOne,
     applyBatch: applyBatch,
+    autoUpgrade: applyBatch,
+    statusLine: statusLine,
     _core: core,
-    _rewardFor: rewardFor,
-    _costAt: costAt
+    _costAt: costAt,
+    _statsFor: statsFor,
+    _benefitFor: benefitFor,
+    _tierOfScore: tierOfScore,
+    _tierToZone: tierToZone,
+    MAX_AUTO_STEPS: MAX_AUTO_STEPS
   };
 
   root.Lunar = root.Lunar || {};

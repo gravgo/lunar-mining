@@ -1,8 +1,8 @@
-// 登陆月球 v2.3 · 本机离线排行榜：总榜 Top 10、矿区纪录、生涯统计（localStorage，单机无联网）
+// 登陆月球 v2.4 · 本机离线排行榜：总榜 Top 10、矿区纪录、生涯统计（五星倍率；旧 1-3 星记录保留兼容）（localStorage，单机无联网）
 (function (root) {
   "use strict";
 
-  var DEFAULT_SCORE = { baseOreMult: 10, starMult: [1, 1.3, 1.6], precisionMax: 60, fuelMult: 3, dodgeScore: 20, speedBase: 60, speedMult: 2 };
+  var DEFAULT_SCORE = { baseOreMult: 10, starMult: [1.0, 1.2, 1.45, 1.75, 2.2], precisionMax: 60, fuelMult: 3, dodgeScore: 20, speedBase: 60, speedMult: 2 };
   var DEFAULT_ORDER = ["calm", "hills", "storm", "rain", "south"];
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -16,7 +16,7 @@
     var sc = Object.assign({}, DEFAULT_SCORE, rc.score || {});
     var zone = cfg && cfg.zones && cfg.zones[result && result.zoneId];
     if (!zone) return null;
-    var stars = clampInt(result.stars, 1, 3);
+    var stars = clampInt(result.stars, 1, 5);
     var starMult = sc.starMult[stars - 1] != null ? sc.starMult[stars - 1] : 1;
     var base = Math.round((zone.baseOre || 0) * sc.baseOreMult * starMult);
     var offset = Math.max(0, num(result.offset, 0));
@@ -78,7 +78,7 @@
         if (!zones[r.zoneId]) continue;
         var score = num(r.score, NaN);
         if (!isFinite(score) || score < 0) continue;
-        var stars = clampInt(r.stars, 1, 3);
+        var stars = clampInt(r.stars, 1, 5);
         recs.push({
           id: String(r.id || ("r" + i)),
           score: Math.round(score),
@@ -91,6 +91,7 @@
           dodged: Math.max(0, Math.round(num(r.dodged, 0))),
           nearMiss: Math.max(0, Math.round(num(r.nearMiss, 0))),
           shipTier: clampInt(r.shipTier, 1, 9) || 1,
+          shipName: typeof r.shipName === "string" ? Array.from(r.shipName).slice(0, 8).join("") : "",
           seed: Math.floor(num(r.seed, 0)),
           date: typeof r.date === "string" ? r.date.slice(0, 32) : "",
           ts: Math.max(0, num(r.ts, 0))
@@ -156,7 +157,8 @@
       score: detail.total,
       zoneId: result.zoneId,
       zoneName: zone.name || result.zoneName || result.zoneId,
-      stars: clampInt(result.stars, 1, 3),
+      stars: clampInt(result.stars, 1, 5),
+      shipName: typeof result.shipName === "string" ? Array.from(result.shipName).slice(0, 8).join("") : "",
       elapsed: Math.max(0, Math.round(num(result.elapsed, 0) * 10) / 10),
       offset: Math.max(0, Math.round(num(result.offset, 0))),
       fuelLeft: Math.max(0, Math.round(num(result.fuelLeft, 0))),

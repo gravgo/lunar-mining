@@ -1,13 +1,13 @@
-// 登陆月球 · 全局配置（v2.3.3；与 config/game.json 同步维护；file:// 下无法 fetch，故内联）
+// 登陆月球 · 全局配置（v2.4.0；与 config/game.json 同步维护；file:// 下无法 fetch，故内联）
 (function (root) {
   "use strict";
   root.LUNAR_CONFIG = {
-  "version": "2.3.3",
+  "version": "2.4.0",
   "meta": {
     "title": "登陆月球",
-    "subtitle": "月面采矿养成",
+    "subtitle": "月面采矿养成 · v2.4 星际货运版",
     "mode": "单机养成小游戏 / 2D 轻量物理",
-    "notice": "v2.3 五项新功能版：金句贴纸 2 秒、空中陨石（3 级矿区起加压）、飞船 9 级（部件 Lv.1~9，评分 6~54，9 档外观）、离线 AI 升级助手（零 Token）、本机排行榜；失败特效增强（火球 / 冲击波 / 震屏 / 裂痕 / 合成音）；离线文案 198 条；v2.3.1：船坞手动升级部件默认收起为一个按钮，点击展开。v2.3.2：UI 体验打磨版（手机端调试入口移到右下角不遮挡、部件入口更顺手、矿区解锁进度条、重置存档二次确认、整体视觉分层提亮）。v2.3.3：船坞 UI 二次打磨（AI 升级助手卡片放大为主面板、推荐升级结构化展示、手动部件收起为紧凑短条，不再占半屏）。"
+    "notice": "v2.4：任务限时随飞船等级递减（Lv.1 120s → Lv.9 30s，最后 10 秒大倒计时）；燃料舱 Lv.1 60L 并按比例成长，HUD 燃料条升级；引擎每级推力 +10%、油耗 +5%，起落架新增近月精控，其它部件联动调整；升级更难、维修费按损坏程度与飞船等级计算；AI 升级助手简化为一枚大开关按钮，开启即自动最优升级；取消选矿区，矿区随飞船等级自动匹配；新舰首航礼（飞船放大 + 细节 + 分享）与 Lv.5 自定义舰名；五星评价；原创分享玩法「月面补给站 · 星际货运线」：分享开补给舱、纪念章图鉴、补给站 1→5 级，不限次数；免修券自动抵扣维修费。"
   },
   "world": {
     "width": 1080,
@@ -19,9 +19,9 @@
     "gravity": 130,
     "thrust": 620,
     "strafeAccel": 220,
-    "fuelMax": 100,
-    "fuelPushPerSec": 11,
-    "fuelStrafePerSec": 4,
+    "fuelMax": 60,
+    "fuelPushPerSec": 5,
+    "fuelStrafePerSec": 2,
     "strafeDamp": 0.6,
     "visualTilt": 0.09,
     "startX": 540,
@@ -33,16 +33,34 @@
     "safeMaxVx": 60
   },
   "starRules": {
-    "three": {
-      "vy": 45,
-      "vx": 30,
+    "five": {
+      "vy": 28,
+      "vx": 18,
+      "offsetRatio": 0.2,
+      "minFuel": 15,
+      "title": "月神级完美着陆"
+    },
+    "four": {
+      "vy": 40,
+      "vx": 26,
       "offsetRatio": 0.35,
-      "minFuel": 15
+      "minFuel": 12,
+      "title": "大师级降落"
+    },
+    "three": {
+      "vy": 55,
+      "vx": 36,
+      "offsetRatio": 0.52,
+      "title": "漂亮着陆"
     },
     "two": {
-      "vy": 65,
-      "vx": 45,
-      "offsetRatio": 0.6
+      "vy": 72,
+      "vx": 48,
+      "offsetRatio": 0.7,
+      "title": "稳了"
+    },
+    "one": {
+      "title": "着陆成功"
     }
   },
   "startResources": {
@@ -60,54 +78,64 @@
   "parts": {
     "engine": {
       "name": "引擎",
-      "desc": "主推进推力 +8%/级，主推耗油 -0.4/s/级"
+      "desc": "主推进推力 ×1.10/级，主推油耗 ×1.05/级（净效率约 +4.8%/级）"
     },
     "tank": {
       "name": "燃料舱",
-      "desc": "燃料上限 +25/级"
+      "desc": "燃料上限 Lv.1 60L，每级 ×1.25"
     },
     "gear": {
       "name": "起落架",
-      "desc": "着陆缓冲：安全垂速 +5、安全横速 +4/级"
+      "desc": "安全垂速 +4、安全横速 +3/级；新增近月精控 4%/级（离月面 260px 内推力输出更柔和、近月横向阻尼增加）"
     },
     "stabilizer": {
       "name": "稳定器",
-      "desc": "自动稳姿：松开方向键后横向自动刹停，阻尼 +0.12/s/级"
+      "desc": "自动稳姿：松开方向键后横向自动刹停，全高度阻尼 +0.08/s/级，近月再加 0.06/s/级"
     },
     "rcs": {
       "name": "侧推喷口",
-      "desc": "左右平移加速度 +25/级"
+      "desc": "左右平移加速度 ×1.08/级，侧推油耗 ×1.03/级"
     },
     "drill": {
       "name": "钻探机",
-      "desc": "矿石 +12%/级；4、7 级各 +1 零件，9 级再 +1（满级共 +3）"
+      "desc": "矿石 +10%/级；Lv.4/6/8 各 +1 零件，Lv.9 再 +2（满级共 +5 零件/局）"
     }
   },
   "partMaxLevel": 9,
   "upgrade": {
     "oreBase": 20,
-    "orePow": 1.3,
+    "orePow": 1.35,
     "partsFromLevel": 4,
-    "partsStep": 1
+    "partsMult": 1.2
   },
   "modifiers": {
-    "engineThrustPerLevel": 0.08,
-    "engineFuelSavePerLevel": 0.4,
-    "minPushFuelPerSec": 7,
-    "tankFuelPerLevel": 25,
-    "gearVyPerLevel": 5,
-    "gearVxPerLevel": 4,
-    "stabilizerDampPerLevel": 0.12,
-    "rcsAccelPerLevel": 25,
-    "drillOrePerLevel": 0.12,
-    "drillPartsEvery": 3,
-    "drillPartsLevel9Bonus": 1
+    "engineThrustMultPerLevel": 1.1,
+    "engineFuelMultPerLevel": 1.05,
+    "tankFuelBase": 60,
+    "tankFuelMultPerLevel": 1.25,
+    "gearVyPerLevel": 4,
+    "gearVxPerLevel": 3,
+    "nearGroundHeight": 260,
+    "nearGroundPrecisionPerLevel": 0.04,
+    "nearGroundDampPerLevel": 0.06,
+    "stabilizerDampPerLevel": 0.08,
+    "rcsAccelMultPerLevel": 1.08,
+    "rcsFuelMultPerLevel": 1.03,
+    "drillOrePerLevel": 0.1,
+    "drillPartsLevels": [
+      4,
+      6,
+      8
+    ],
+    "drillPartsLevel9Bonus": 2
   },
   "economy": {
     "starMult": [
       1,
-      1.3,
-      1.6
+      1.2,
+      1.45,
+      1.75,
+      2.2
     ],
     "firstClearOreMult": 0.5
   },
@@ -366,6 +394,42 @@
         "下次盯紧预警箭头呀",
         "陨石没长眼，别硬碰",
         "月亮：铁饼来喽！"
+      ],
+      "five": [
+        "五星！月神亲自给你颁奖！",
+        "月神级落地，这波直接封神！",
+        "五星满分！月球都看呆了！",
+        "垂稳、位准、油够，教科书都没有你这么稳！",
+        "月神认证！这手感建议申请专利！",
+        "完美到月球想给你立碑！",
+        "五星落地，帅到宇宙静音！",
+        "月球：这是人能落出来的？",
+        "稳、准、省，五星全中，没得挑！",
+        "月神号都鼓掌：落地就服你！",
+        "这波五星，能吹到下一个登月周期！",
+        "差一点就满分？不，你就是满分！",
+        "五星飘落，月球表面最靓的仔！",
+        "油都没用多少，月神直呼内行！",
+        "这精度，GPS 来了都得喊声师傅！",
+        "五星完美收工，月球给你让 C 位！"
+      ],
+      "four": [
+        "四星！就差一丢丢月神级！",
+        "大师级降落，稳得很有排面！",
+        "四星到手，月球已经记住你了！",
+        "落得又稳又准，月神在后台偷看！",
+        "四星！再抠一丢丢就是传奇！",
+        "稳稳的大师级，这波不亏！",
+        "差一颗星，但帅已经拉满了！",
+        "四星落地，月球给你敬个礼！",
+        "这手感，月面 VIP 认证！",
+        "四星！下把冲个五星封神！",
+        "落点相当漂亮，月神给你点赞！",
+        "大师级操作，还有一颗星等你摘！",
+        "四星稳场，嫦娥都想找你学落地！",
+        "这波落地有一手，距离封神一步！",
+        "四星收工，月面掌声不断！",
+        "稳中带秀，五星就在下一把！"
       ]
     },
     "failFx": {
@@ -520,6 +584,30 @@
       "旭日号",
       "天眼号",
       "月神号"
+    ],
+    "nameUnlockTier": 5,
+    "nameMax": 8,
+    "namePresets": [
+      "广寒号",
+      "月神之锤",
+      "嫦娥快递",
+      "玉兔快跑",
+      "挖矿一号",
+      "环形山之主",
+      "阿波罗的铲子",
+      "静海号",
+      "月桂号",
+      "星尘号",
+      "银色闪电",
+      "月背行者",
+      "长夜号",
+      "天问号",
+      "望舒号",
+      "揽月号",
+      "月面钉子户",
+      "小胖号",
+      "探险家号",
+      "北斗号"
     ]
   },
   "meteors": {
@@ -604,8 +692,10 @@
       "baseOreMult": 10,
       "starMult": [
         1,
-        1.3,
-        1.6
+        1.2,
+        1.45,
+        1.75,
+        2.2
       ],
       "precisionMax": 60,
       "fuelMult": 3,
@@ -633,7 +723,128 @@
       "meteorTier": 3,
       "unlockGapScore": 2,
       "lowOreRatio": 0.5
-    }
+    },
+    "autoKey": "lunar_mining_ai_auto_v1"
+  },
+  "timeLimitsByTier": [
+    120,
+    101,
+    85,
+    71,
+    60,
+    50,
+    42,
+    36,
+    30
+  ],
+  "zoneByTier": [
+    "calm",
+    "calm",
+    "hills",
+    "hills",
+    "storm",
+    "storm",
+    "rain",
+    "rain",
+    "south"
+  ],
+  "repair": {
+    "tierMultPerLevel": 0.08,
+    "light": 0.6,
+    "mid": 1,
+    "heavy": 1.6,
+    "timeout": 0.3,
+    "lightMaxR": 1.2,
+    "heavyMinR": 1.8
+  },
+  "supply": {
+    "enabled": true,
+    "oreMin": 2,
+    "oreMax": 8,
+    "orePerLevel": 1,
+    "couponChance": 0.2,
+    "couponPerLevel": 0.02,
+    "partChance": 0.1,
+    "partPerLevel": 0.02,
+    "badgeChance": 0.18,
+    "badgePerLevel": 0.015,
+    "badgeDupOre": 3,
+    "levels": [
+      {
+        "level": 1,
+        "name": "临时补给点",
+        "miles": 0
+      },
+      {
+        "level": 2,
+        "name": "轨道补给站",
+        "miles": 5
+      },
+      {
+        "level": 3,
+        "name": "月面货运站",
+        "miles": 15
+      },
+      {
+        "level": 4,
+        "name": "星际中转港",
+        "miles": 30
+      },
+      {
+        "level": 5,
+        "name": "月神补给基地",
+        "miles": 60
+      }
+    ],
+    "gift": {
+      "ore": 50,
+      "parts": 2,
+      "coupons": 1
+    },
+    "themes": [
+      {
+        "name": "月球地标",
+        "badges": [
+          "静海",
+          "澄海",
+          "风暴洋",
+          "雨海",
+          "南极",
+          "月桂树",
+          "玉兔号",
+          "环形山",
+          "地球升起"
+        ]
+      },
+      {
+        "name": "航天器",
+        "badges": [
+          "雏鹰号",
+          "鎏金号",
+          "双舷号",
+          "猎隼号",
+          "铁壁号",
+          "流光号",
+          "旭日号",
+          "天眼号",
+          "月神号"
+        ]
+      },
+      {
+        "name": "月球神话",
+        "badges": [
+          "广寒宫",
+          "吴刚",
+          "月兔",
+          "桂花酿",
+          "望舒",
+          "嫦娥",
+          "桂冠",
+          "玉盘",
+          "婵娟"
+        ]
+      }
+    ]
   }
 };
 })(typeof window !== "undefined" ? window : globalThis);
