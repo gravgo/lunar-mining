@@ -1670,7 +1670,19 @@
     var fontOf = function (s) { return "900 " + s + "px 'PingFang SC','Microsoft YaHei',sans-serif"; };
     ctx.font = fontOf(size);
     var w = ctx.measureText(text).width;
-    if (w > maxW) { size = Math.max(40, Math.floor(size * maxW / w)); ctx.font = fontOf(size); }
+    if (w > maxW) {
+      size = Math.max(40, Math.floor(size * maxW / w));
+      ctx.font = fontOf(size);
+      // v2.4.4 修复：缩字后必须重新量宽！旧代码沿用缩字前的 w，后面逐字填充按旧宽度铺开，而描边按新宽度居中 → 两遍错位重叠，4★/5★ 长句（12–20 字）必触发，看起来字叠在一起看不清
+      w = ctx.measureText(text).width;
+    }
+    // 逐字宽度只量一次（混排英文/空格时也精确）：描边按整串居中，填充按同一组宽度排布，保证两遍完全重合
+    var charW = [], totalW = 0;
+    for (var ci = 0; ci < len; ci++) {
+      var cw0 = ctx.measureText(chars[ci]).width;
+      charW.push(cw0);
+      totalW += cw0;
+    }
     // v2.3 2 秒贴纸时间轴：0–0.12s 弹性砸入；0.12–0.55s 呼吸 ±1.5% + 逐字摇摆 ±2.2px；
     // 0.55–1.55s 停留（呼吸收窄到 ±0.8%、摇摆衰减到 0）；1.55–2.0s 上移 40px 淡出
     var scale = 1, alpha = 1, dy = 0, wobAmp = 0;
@@ -1726,21 +1738,22 @@
     ctx.shadowColor = glowCol;
     ctx.shadowBlur = 28;
     ctx.lineJoin = "round";
-    ctx.lineWidth = Math.max(8, size * 0.2);
+    // v2.4.4：外描边随字号收敛（长句缩到 47–78px 时 0.2×size 仍偏粗，会糊住笔画内白）
+    ctx.lineWidth = Math.max(8, size * 0.18);
     ctx.strokeStyle = "rgba(6,9,24,0.92)";
     ctx.strokeText(text, 0, 0);
     var grad = ctx.createLinearGradient(0, -size * 0.55, 0, size * 0.55);
     grad.addColorStop(0, gradStops[0]); grad.addColorStop(0.55, gradStops[1]); grad.addColorStop(1, gradStops[2]);
     ctx.shadowBlur = 0;
-    ctx.lineWidth = Math.max(3, size * 0.045);
+    ctx.lineWidth = Math.max(2.5, size * 0.04);
     ctx.strokeStyle = mainCol;
     ctx.strokeText(text, 0, 0);
     ctx.fillStyle = grad;
-    // 逐字绘制：加一点点错落摇摆，让文字更"跳"
-    var total = w, cx0 = -total / 2;
+    // 逐字绘制：加一点点错落摇摆，让文字更"跳"；起点按逐字实际宽度之和居中，与描边整串严格对齐
+    var cx0 = -totalW / 2;
     for (var i = 0; i < len; i++) {
       var ch = chars[i];
-      var cw = ctx.measureText(ch).width;
+      var cw = charW[i];
       var wobble = Math.sin((this.time * 9 + i * 0.9)) * wobAmp;
       ctx.fillText(ch, cx0 + cw / 2, wobble);
       cx0 += cw;
