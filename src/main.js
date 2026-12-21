@@ -582,7 +582,9 @@
     if (!zl) return;
     var zid = progress.autoZoneId();
     var z = cfg.zones[zid] || {};
-    zl.textContent = "当前目标：Lv." + progress.shipTier() + " " + (z.name || "") + " · 限时 " + progress.timeLimit() + "s · 自动匹配矿区";
+    var tier = progress.shipTier();
+    // v2.4.6：着陆区统一 190px，难度看两行——本档重力（随等级递增）与限时；目标行同时给出本档重力
+    zl.textContent = "当前目标：Lv." + tier + " " + (z.name || "") + " · 重力 " + progress.gravityForTier(tier) + " px/s² · 限时 " + progress.timeLimit() + "s";
   }
 
   function syncPartsPanel() {

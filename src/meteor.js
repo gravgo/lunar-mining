@@ -1,4 +1,4 @@
-// 登陆月球 v2.3 · 空中陨石（按矿区等级加压，撞击一击坠毁）
+// 登陆月球 v2.4.6 · 空中陨石（按飞船等级 Lv.1~9 九档加压：越高级越密 / 越快 / 越大 / 同屏越多，撞击一击坠毁）
 // 纯逻辑模块（无 DOM）：预警 → 斜向下落 + 自转 → 圆-圆碰撞；公平性保证（不砸死玩家、不连封着陆区）
 (function (root) {
   "use strict";
@@ -7,7 +7,7 @@
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
-  function MeteorField(cfg, zone, seed, zoneId) {
+  function MeteorField(cfg, zone, seed, zoneId, shipTier) {
     this.cfg = cfg || {};
     this.meteorsCfg = this.cfg.meteors || {};
     this.zone = zone || {};
@@ -17,10 +17,17 @@
     }
     this.zoneId = zoneId || "calm";
     var zmap = this.meteorsCfg.zones || {};
-    this.params = zmap[this.zoneId] || zmap.calm || {
-      intervalMin: 4.6, intervalMax: 6.4, vyMin: 150, vyMax: 210, vxRatio: 0.25,
+    var fallback = zmap[this.zoneId] || zmap.calm || {
+      intervalMin: 8.5, intervalMax: 11.0, vyMin: 150, vyMax: 210, vxRatio: 0.25,
       radiusMin: 24, radiusMax: 34, maxAlive: 1, doubleChance: 0, firstDelay: 2.4
     };
+    // v2.4.6：难度以躲避陨石为主——按飞船等级（1~9）取 meteors.byTier 九档参数；
+    // 未传等级（旧调用 / 单测）或未配置 byTier 时回退到 meteors.zones[zoneId]
+    var byTier = this.meteorsCfg.byTier;
+    var hasTier = shipTier != null && isFinite(shipTier) && byTier && byTier.length;
+    var t = hasTier ? Math.max(1, Math.min(byTier.length, Math.floor(shipTier))) : 0;
+    this.tier = t || null;
+    this.params = (t && byTier[t - 1]) ? byTier[t - 1] : fallback;
     this.seed = (((seed != null ? seed : (this.zone.seed || 1)) >>> 0) ^ 0x0e7e0a11) >>> 0;
     this.terrain = null;
     this.reset();

@@ -190,6 +190,14 @@
   };
   Progress.prototype.timeLimit = function () { return this.timeLimitForTier(this.shipTier()); };
 
+  // v2.4.6 本局自然下落重力：随飞船等级递增（Lv.1 130 → Lv.9 194 px/s²），与矿区无关
+  Progress.prototype.gravityForTier = function (tier) {
+    var arr = this.cfg.gravityByTier || [130, 138, 146, 154, 162, 170, 178, 186, 194];
+    var t = Math.max(1, Math.min(arr.length, Math.floor(Number(tier) || 1)));
+    return arr[t - 1] != null ? arr[t - 1] : ((this.cfg.physics && this.cfg.physics.gravity) || 130);
+  };
+  Progress.prototype.gravity = function () { return this.gravityForTier(this.shipTier()); };
+
   Progress.prototype.partLevel = function (id) { return this.state.levels[id] || 1; };
 
   // 升级花费：矿石 = round(oreBase * lv^orePow)；lv>=partsFromLevel 起还需月核零件 = floor((lv - from + 1) * partsMult)

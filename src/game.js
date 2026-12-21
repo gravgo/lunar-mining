@@ -15,6 +15,8 @@
     if (!cfg.zones || !cfg.zones[this.zoneId]) this.zoneId = cfg.startZone || (cfg.zoneOrder && cfg.zoneOrder[0]);
     this.nearGroundActive = false; // v2.4：本帧是否处于近月精控区
     this.lastZoneChange = null; // v2.4：最近一次自动切矿区 {from,to}
+    this.roundGravity = null;   // v2.4.6：本局自然下落重力（按飞船等级 130→194）
+    this.roundTier = 1;         // v2.4.6：本局飞船等级 Lv.1~9（决定重力与陨石档位）
     this.phase = this.phases.HANGAR;
     this.round = 0;
     this.accum = 0;
@@ -112,17 +114,24 @@
     return { ok: true };
   };
 
-  // 准备一局：生成该矿区地形 + 按部件等级与矿区重力配置本局物理参数
+  // 准备一局：生成该矿区地形 + 按部件等级与本局重力（v2.4.6：重力随飞船等级递增）配置本局物理参数
   Game.prototype._prepareRound = function (seed) {
     var cfg = this.cfg, zone = this.zone();
     var terrain = new root.Lunar.Terrain(cfg, this.zoneId, seed);
     this.terrain = terrain;
     var rng = root.Lunar.mulberry32((terrain.seed ^ 0x9e3779b9) >>> 0);
     var stats = this.progress ? this.progress.shipStats() : {};
+    // v2.4.6：自然下落重力按飞船等级 Lv.1→9（130→194 px/s²），不再跟矿区走；缺 gravityByTier 时退回旧逻辑
+    var tier = (this.progress && this.progress.shipTier) ? this.progress.shipTier() : 1;
+    var gArr = cfg.gravityByTier || [];
+    var gi = Math.max(1, Math.min(gArr.length || 1, tier)) - 1;
+    var gravity = gArr.length ? gArr[gi] : (zone.gravity != null ? zone.gravity : cfg.physics.gravity);
     var params = Object.assign({}, cfg.physics, stats, {
-      gravity: zone.gravity != null ? zone.gravity : cfg.physics.gravity
+      gravity: gravity
     });
     this.physics.configure(params);
+    this.roundGravity = gravity;
+    this.roundTier = tier;
     var startVxRange = zone.startVxRange != null ? zone.startVxRange : cfg.physics.startVxRange;
     var startVx = (rng() * 2 - 1) * startVxRange;
     // v2.4.5：飞船视觉放大 2× 后横向半宽 92px，出生横漂 ±150 会让右翼钻到右侧「本局目标」面板（x≥746）底下；
@@ -137,9 +146,9 @@
     this.elapsed = 0;
     this._resetInput();
     this.result = null;
-    // v2.3：空中陨石场（每局按地形种子重建，R 重开换种子 → 换陨石序列）
+    // v2.3：空中陨石场（每局按地形种子重建，R 重开换种子 → 换陨石序列）；v2.4.6 按飞船等级 9 档加压（难度以躲陨石为主）
     if (root.Lunar.MeteorField && cfg.meteors && cfg.meteors.enabled !== false) {
-      this.meteorField = new root.Lunar.MeteorField(cfg, zone, terrain.seed, this.zoneId);
+      this.meteorField = new root.Lunar.MeteorField(cfg, zone, terrain.seed, this.zoneId, tier);
       this.meteorField.terrain = terrain;
     } else {
       this.meteorField = null;

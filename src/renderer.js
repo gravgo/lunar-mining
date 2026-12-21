@@ -1414,8 +1414,8 @@
     ctx.font = "700 20px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("五星 ×2.2", vx + vw - 20, vy + 36);
     var rows = [
-      ["着陆区宽", (zone.safeWidth || 140) + " px", C.ink],
-      ["矿区重力", (zone.gravity || cfg.gravity) + " px/s²", C.ink],
+      ["着陆区宽", (zone.safeWidth || 190) + " px", C.ink],
+      ["矿区重力", Math.round(p.params.gravity != null ? p.params.gravity : (zone.gravity || cfg.gravity || 130)) + " px/s²", C.ink],
       ["基础矿石", "★" + (zone.baseOre || 0) + " · 5★ ×2.2", C.gold],
       ["月核零件", (zone.baseParts || 0) > 0 ? "★" + zone.baseParts + " · 4★+1 / 5★+2" : "4★ / 5★ 掉落 +1/+2", C.cyan],
       ["五星门槛", "垂≤28 横≤18 余油≥15L", C.gold],
@@ -1814,10 +1814,11 @@
     ctx.font = "700 44px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("准备着陆 · 目标：绿色着陆区", W / 2, 880);
     var zone = game.zone() || {};
+    var gNow = (game.physics && game.physics.params && game.physics.params.gravity != null) ? game.physics.params.gravity : (zone.gravity || 130);
     ctx.fillStyle = C.inkDim;
     ctx.font = "600 28px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("← → 平移飞船 · ↑ / 空格 主推进（手机：左下左移/右移 + 右下推）", W / 2, 950);
-    ctx.fillText("矿区：" + (zone.name || "") + " · 重力 " + (zone.gravity || 130) + " px/s²", W / 2, 1000);
+    ctx.fillText("矿区：" + (zone.name || "") + " · 重力 " + Math.round(gNow) + " px/s² · 陨石 Lv." + ((game.progress && game.progress.shipTier) ? game.progress.shipTier() : 1) + " 档", W / 2, 1000);
     ctx.fillStyle = "rgba(255,150,130,0.9)";
     ctx.font = "700 28px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("注意头顶陨石：盯紧红色预警箭头，左右平移躲避！", W / 2, 1050);
