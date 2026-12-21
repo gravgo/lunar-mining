@@ -527,6 +527,24 @@
         '<span class="stat-chip">钻探加成<b>+' + Math.round(st.drillOrePct * 100) + '%</b></span>';
     }
 
+    renderParts();
+    renderAiCard();
+    renderSupplyCard();
+    updateZoneLine();
+  }
+
+  function getPartsSummary() {
+    var total = (cfg.partOrder || []).length, aff = 0, maxed = 0;
+    (cfg.partOrder || []).forEach(function (id) {
+      var info = progress.upgradeInfo(id);
+      if (!info) return;
+      if (info.canAfford) aff++;
+      if (info.maxed) maxed++;
+    });
+    return { total: total, aff: aff, maxed: maxed };
+  }
+
+  function renderParts() {
     var html = "";
     (cfg.partOrder || []).forEach(function (id) {
       var info = progress.upgradeInfo(id);
@@ -546,9 +564,17 @@
     });
     if ($("parts-grid")) $("parts-grid").innerHTML = html;
     syncPartsPanel();
+  }
+
+  function openPartsModal() {
+    var m = $("modal-parts");
+    if (!m) return;
+    renderParts();
     renderAiCard();
-    renderSupplyCard();
-    updateZoneLine();
+    m.classList.remove("hidden");
+  }
+  function closePartsModal() {
+    if ($("modal-parts")) $("modal-parts").classList.add("hidden");
   }
 
   function updateZoneLine() {
@@ -560,11 +586,15 @@
   }
 
   function syncPartsPanel() {
-    var panel = $("parts-panel"), btn = $("btn-parts-toggle"), txt = $("parts-toggle-text"), sub = $("parts-toggle-sub");
-    if (panel) panel.classList.toggle("collapsed", !ui.partsOpen);
-    if (btn) btn.setAttribute("aria-expanded", ui.partsOpen ? "true" : "false");
-    if (txt) txt.textContent = ui.partsOpen ? "收起手动升级部件" : ("展开手动升级部件（" + (cfg.partOrder ? cfg.partOrder.length : 6) + " 个）");
-    if (sub) sub.textContent = ui.partsOpen ? "点此收起 · 想省心就用上面的 AI 大开关" : "想自己微调再点开 · 不开 AI 也能手动升";
+    var sum = getPartsSummary();
+    var w = $("parts-wallet");
+    if (w) w.innerHTML = "持有 <b>◆ " + Math.round(progress.state.ore) + "</b> 矿石 · <b>✦ " + Math.round(progress.state.parts || 0) + "</b> 月核零件";
+    var sub = $("parts-modal-sub");
+    if (sub) {
+      if (sum.total > 0 && sum.maxed === sum.total) sub.textContent = "6 个部件全部满级 · 月神号就绪";
+      else if (sum.aff > 0) sub.textContent = "当前有 " + sum.aff + " 个部件可立即升级 · 想升哪件点哪件";
+      else sub.textContent = "资源还不够 · 先去采矿，或回船坞点「AI升级」";
+    }
   }
 
   // =====================================================================
@@ -588,8 +618,19 @@
     if (btn) {
       btn.classList.toggle("on", !!ui.aiAuto);
       btn.setAttribute("aria-pressed", ui.aiAuto ? "true" : "false");
-      btn.textContent = ui.aiAuto ? "✅ AI 自动升级中 · 点此停用" : "▶ 开启 AI 自动升级";
     }
+    var aiLbl = $("btn-ai-auto-label"), aiSub = $("btn-ai-auto-sub");
+    if (aiLbl) aiLbl.textContent = ui.aiAuto ? "AI升级中" : "AI升级";
+    if (aiSub) aiSub.textContent = ui.aiAuto ? "运行中 · 点此停用" : "全自动 · 性价比优先";
+    var mBtn = $("btn-manual-upgrade"), mSub = $("btn-manual-sub");
+    if (mSub) {
+      var s = getPartsSummary();
+      if (s.total > 0 && s.maxed === s.total) mSub.textContent = "6 个部件已全满级";
+      else if (s.aff > 0) mSub.textContent = "✨ 可立即升 " + s.aff + " 项";
+      else mSub.textContent = "6 个部件自己升";
+      mSub.classList.toggle("can", s.aff > 0);
+    }
+    if (mBtn) mBtn.classList.toggle("can", !!(getPartsSummary().aff > 0));
     var st = $("ai-status");
     if (st) st.textContent = window.Lunar.AiAdvisor.statusLine(cfg, progress, ui.aiLastReport);
     var rep = $("ai-report");
@@ -608,8 +649,8 @@
   function toggleAiAuto() {
     if (ui.aiAuto) {
       ui.aiAuto = false; saveAiAuto();
-      toast("AI 自动升级已停用");
-      log("AI 自动升级：已停用");
+      toast("AI升级已停用");
+      log("AI 升级：已停用（手动升级不受影响）");
       renderAiCard();
       return;
     }
@@ -622,8 +663,8 @@
   function enableAiAuto() {
     ui.aiAuto = true; saveAiAuto();
     sound.ensure(); sound.blip();
-    toast("AI 自动升级已开启", "good");
-    log("AI 自动升级：已开启（按性价比自动升级，直到买不起或满级）");
+    toast("AI升级已开启", "good");
+    log("AI 升级：已开启（按性价比自动升级，直到买不起或满级）");
     renderAiCard();
     runAiAuto("enable");
   }
@@ -749,6 +790,7 @@
     clearCeremonyTimers();
     var m = $("modal-ceremony");
     if (!m) return;
+    closePartsModal();
     m.classList.remove("hidden");
     ui.ceremonyActive = true;
     ui.ceremony = c;
@@ -1757,7 +1799,7 @@
   // =====================================================================
   // 弹窗辅助
   // =====================================================================
-  var MODAL_IDS = ["modal-ceremony", "modal-share", "modal-supply", "modal-rename", "modal-ai-confirm"];
+  var MODAL_IDS = ["modal-ceremony", "modal-share", "modal-supply", "modal-rename", "modal-parts", "modal-ai-confirm"];
   function anyModalOpen() {
     for (var i = 0; i < MODAL_IDS.length; i++) { var el = $(MODAL_IDS[i]); if (el && !el.classList.contains("hidden")) return MODAL_IDS[i]; }
     return null;
@@ -1774,6 +1816,7 @@
     if (!top) return false;
     if (top === "modal-share") { closeShareModal(); return true; }
     if (top === "modal-rename") { closeRename(); return true; }
+    if (top === "modal-parts") { closePartsModal(); return true; }
     if (top === "modal-ai-confirm") { $("modal-ai-confirm").classList.add("hidden"); return true; }
     if (top === "modal-supply") {
       var su = ui.supply;
@@ -1850,9 +1893,13 @@
     }
     updateConsoleStatus();
   });
-  if ($("btn-parts-toggle")) $("btn-parts-toggle").addEventListener("click", function () {
-    ui.partsOpen = !ui.partsOpen; savePartsPref(); sound.ensure(); sound.blip(); syncPartsPanel();
-  });
+  // 手动升级：弹窗打开 6 部件面板（关闭：✕ / 完成 / 点遮罩 / Esc / 开始新一局自动清）
+  if ($("btn-manual-upgrade")) $("btn-manual-upgrade").addEventListener("click", function () { sound.ensure(); sound.blip(); openPartsModal(); });
+  if ($("btn-parts-close")) $("btn-parts-close").addEventListener("click", function () { sound.blip(); closePartsModal(); });
+  if ($("btn-parts-done")) $("btn-parts-done").addEventListener("click", function () { sound.blip(); closePartsModal(); });
+  if ($("modal-parts")) $("modal-parts").addEventListener("click", function (e) { if (e.target === this) { sound.blip(); closePartsModal(); } });
+  if ($("modal-rename")) $("modal-rename").addEventListener("click", function (e) { if (e.target === this) closeRename(); });
+  if ($("modal-ai-confirm")) $("modal-ai-confirm").addEventListener("click", function (e) { if (e.target === this) { this.classList.add("hidden"); sound.blip(); } });
 
   // AI 大开关
   if ($("btn-ai-auto")) $("btn-ai-auto").addEventListener("click", function () { sound.ensure(); sound.blip(); toggleAiAuto(); });

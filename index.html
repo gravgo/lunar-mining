@@ -39,11 +39,14 @@
             </header>
 
             <div class="hangar-body">
-              <!-- 飞船大卡 -->
+              <!-- 飞船大卡：左列 飞船 + 性能参数；右列 舰名 / 下一级 / 下一档剪影 / 外观标签 -->
               <div class="ship-card">
-                <div class="ship-visual">
-                  <span class="ship-lv-badge" id="ship-lv-badge">Lv.1</span>
-                  <div id="ship-visual" class="ship-svg-wrap" data-tier="1"></div>
+                <div class="ship-col-main">
+                  <div class="ship-visual">
+                    <span class="ship-lv-badge" id="ship-lv-badge">Lv.1</span>
+                    <div id="ship-visual" class="ship-svg-wrap" data-tier="1"></div>
+                  </div>
+                  <div class="ship-stats" id="ship-stats"></div>
                 </div>
                 <div class="ship-info">
                   <div class="ship-name-row">
@@ -52,42 +55,33 @@
                   </div>
                   <div class="ship-tier-next" id="ship-tier-next"></div>
                   <div class="ship-next-preview" id="ship-next-preview"></div>
-                  <div class="ship-stats" id="ship-stats"></div>
+                  <div class="ship-float-tags" id="ship-float-tags"></div>
                 </div>
-                <div class="ship-float-tags" id="ship-float-tags"></div>
               </div>
 
-              <!-- AI 升级助手：极简大开关 -->
+              <!-- AI 升级助手：「AI升级」+「手动升级」并排双按钮 -->
               <div id="ai-card" class="ai-card v24">
                 <div class="ai-head">
                   <div class="ai-title-wrap">
                     <span class="ai-badge">AI</span>
                     <div>
                       <div class="ai-title">AI 升级助手</div>
-                      <div class="ai-sub">离线规则引擎 · 免 Token · 开启即自动按性价比升级</div>
+                      <div class="ai-sub">离线规则引擎 · 免 Token · 按性价比自动升级</div>
                     </div>
                   </div>
                 </div>
-                <div class="ai-status" id="ai-status">点下方大按钮开启自动升级</div>
-                <button id="btn-ai-auto" class="ai-auto-btn" type="button" aria-pressed="false">▶ 开启 AI 自动升级</button>
-                <div class="ai-report hidden" id="ai-report"></div>
-              </div>
-
-              <!-- 手动升级部件：默认收起成一条短按钮 -->
-              <div id="parts-panel" class="parts-panel collapsed">
-                <div class="parts-head">
-                  <button id="btn-parts-toggle" class="parts-toggle" type="button" aria-expanded="false" aria-controls="parts-content">
-                    <span class="parts-toggle-ico" aria-hidden="true">⚙</span>
-                    <span class="parts-toggle-main">
-                      <b id="parts-toggle-text">展开手动升级部件（6 个）</b>
-                      <small id="parts-toggle-sub">想自己微调再点开</small>
-                    </span>
-                    <span class="parts-toggle-arrow" aria-hidden="true">▾</span>
+                <div class="ai-status" id="ai-status">点「AI升级」一键自动升，或点「手动升级」自己挑部件</div>
+                <div class="ai-btn-row">
+                  <button id="btn-ai-auto" class="ai-act-btn ai-act-ai" type="button" aria-pressed="false">
+                    <span class="aab-ico" aria-hidden="true">🤖</span>
+                    <span class="aab-txt"><b id="btn-ai-auto-label">AI升级</b><small id="btn-ai-auto-sub">全自动 · 性价比优先</small></span>
+                  </button>
+                  <button id="btn-manual-upgrade" class="ai-act-btn ai-act-manual" type="button" aria-haspopup="dialog" aria-controls="modal-parts">
+                    <span class="aab-ico" aria-hidden="true">🛠</span>
+                    <span class="aab-txt"><b>手动升级</b><small id="btn-manual-sub">6 个部件自己升</small></span>
                   </button>
                 </div>
-                <div id="parts-content" class="parts-content">
-                  <div id="parts-grid" class="parts-grid"></div>
-                </div>
+                <div class="ai-report hidden" id="ai-report"></div>
               </div>
 
               <!-- v2.4 月面补给站（原创分享玩法） -->
@@ -277,11 +271,32 @@
             </div>
           </div>
 
+          <!-- ============ 手动升级部件弹窗 ============ -->
+          <div id="modal-parts" class="modal hidden">
+            <div class="parts-modal" role="dialog" aria-modal="true" aria-labelledby="parts-modal-title">
+              <div class="parts-modal-head">
+                <div class="parts-modal-head-l">
+                  <span class="pm-ico" aria-hidden="true">🛠</span>
+                  <div>
+                    <div class="parts-modal-title" id="parts-modal-title">手动升级部件</div>
+                    <div class="parts-modal-sub" id="parts-modal-sub">花矿石 / 月核零件，想升哪件点哪件</div>
+                  </div>
+                </div>
+                <button id="btn-parts-close" class="modal-close" type="button" aria-label="关闭">✕</button>
+              </div>
+              <div id="parts-grid" class="parts-grid"></div>
+              <div class="parts-modal-foot">
+                <div class="parts-wallet" id="parts-wallet"></div>
+                <button id="btn-parts-done" class="btn primary parts-done-btn" type="button">✓ 完成</button>
+              </div>
+            </div>
+          </div>
+
           <!-- ============ AI 首次开启确认 ============ -->
           <div id="modal-ai-confirm" class="modal hidden">
             <div class="confirm-modal">
               <div class="confirm-title">🤖 开启 AI 自动升级？</div>
-              <div class="confirm-text">开启后，每次回到船坞都会按性价比自动花矿石 / 月核零件升级部件，直到买不起或全部满级；不会偷偷扣资源（与手动升级同一条通路），随时可以点大按钮停用。</div>
+              <div class="confirm-text">开启后，每次回到船坞都会按性价比自动花矿石 / 月核零件升级部件，直到买不起或全部满级；不会偷偷扣资源（与手动升级同一条通路），随时再点一次「AI升级」即可停用。</div>
               <label class="confirm-check"><input id="ai-confirm-never" type="checkbox" /> 以后不再提示</label>
               <div class="confirm-actions">
                 <button id="btn-ai-confirm-ok" class="btn primary" type="button">开启</button>

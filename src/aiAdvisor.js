@@ -209,7 +209,7 @@
       if (rec.gap.parts > 0) g.push(rec.gap.parts + " 零件");
       return "下一件：" + rec.pick.name + " Lv." + rec.pick.nextLevel + "，还差 " + (g.join(" + ") || "一点资源");
     }
-    if (rec.pick) return "已就绪：" + rec.pick.name + " Lv." + rec.pick.nextLevel + "，点开关自动升级";
+    if (rec.pick) return "已就绪：" + rec.pick.name + " Lv." + rec.pick.nextLevel + "，点「AI升级」自动升";
     return "全部部件已满级 · 月神号完工";
   }
 
