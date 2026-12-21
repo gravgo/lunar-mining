@@ -110,6 +110,7 @@
                 <div class="zone-line" id="zone-line">当前目标：Lv.1 静海平原 · 重力 130 px/s² · 限时 120s</div>
                 <div class="hangar-sub-actions">
                   <button id="btn-share-ship" class="btn">📤 分享我的飞船</button>
+                  <button id="btn-bg-theme" class="btn" type="button" aria-haspopup="dialog" aria-controls="modal-bgtheme" title="选择动态太空背景">🌌 太空背景</button>
                   <button id="btn-rank" class="btn ghost">🏆 排行榜</button>
                   <button id="btn-reset" class="btn ghost">重置存档</button>
                 </div>
@@ -292,6 +293,27 @@
             </div>
           </div>
 
+          <!-- ============ 太空背景选择弹窗（v2.4.9：空间站看地球 / 深空星海 双主题可选） ============ -->
+          <div id="modal-bgtheme" class="modal hidden">
+            <div class="bgtheme-modal" role="dialog" aria-modal="true" aria-labelledby="bgtheme-title">
+              <div class="bgtheme-head">
+                <div class="bgtheme-head-l">
+                  <span class="bgtheme-head-ico" aria-hidden="true">🌌</span>
+                  <div>
+                    <div class="bgtheme-title" id="bgtheme-title">选择太空背景</div>
+                    <div class="bgtheme-sub" id="bgtheme-sub">两款动态太空主题 · 点卡片立即切换，飞行 / 着陆画面生效并自动记住</div>
+                  </div>
+                </div>
+                <button id="btn-bgtheme-close" class="modal-close" type="button" aria-label="关闭">✕</button>
+              </div>
+              <div id="bgtheme-list" class="bgtheme-list"></div>
+              <div class="bgtheme-foot">
+                <div class="bgtheme-tip" id="bgtheme-tip">点卡片即可切换 · 开启系统「减少动态效果」时定格为静态画面</div>
+                <button id="btn-bgtheme-done" class="btn primary bgtheme-done-btn" type="button">✓ 完成</button>
+              </div>
+            </div>
+          </div>
+
           <!-- ============ AI 首次开启确认 ============ -->
           <div id="modal-ai-confirm" class="modal hidden">
             <div class="confirm-modal">
@@ -371,6 +393,7 @@
           · v2.4.6 难度规则：Lv.1～9 着陆区统一为 Lv.1 宽度（190±14px）；难度以躲避陨石为主——随飞船等级提升陨石逐级更密、更快、更大、同屏更多（Lv.9 最密）；自然下落重力随等级递增（Lv.1 130 → Lv.9 194 px/s²），越高级下落越快。<br/>
           · v2.4.7 飞行皮肤：着陆画面里的飞船与船坞 9 档外观完全同步（金色渐变真机身、Lv.2 起编号 / Lv.3 双舷窗 / Lv.5 装甲护板 / Lv.6 LED 灯带 / Lv.7 太阳翼 / Lv.8 雷达碟 / Lv.9 能量光翼与月环），推进火焰、警示灯、雷达扫描与星尘随皮肤实时动效；物理判定尺寸不变。<br/>
           · v2.4.8 动态太空背景（空间站看地球）：飞行 / 着陆画面背景为程序化动画星空——斜贯天际的银河带、三层视差缓慢漂移的星空、周期流星；一颗缓慢自转的地球（约 220 秒一圈，海陆轮廓 / 极冠 / 流动云层 / 晨昏线 / 夜面城市灯光 / 大气蓝边）；前景是空间站桁架、太阳能翼与闪烁信标，像从空间站舷窗望向地球。离线可用、不加载视频或网络图片；开启系统「减少动态效果」时定格为静态画面。<br/>
+          · v2.4.9 太空背景可选（空间站看地球 / 深空星海）：船坞底栏新增「🌌 太空背景」按钮，内置两款动态太空主题，弹窗内有实时预览卡片，点一下立即切换并自动记住，飞行 / 着陆画面生效。默认「空间站看地球」（见上）；新增「深空星海」——星际巡航视角：紫青双色星云、斜穿天际的银河带、三层带拖尾的视差星流与周期流星，远处螺旋星系缓缓旋转、琥珀色环状行星悬浮，彗星每 96 秒拖着长尾横穿天空。两款主题都离线可用、不加载视频或网络图片。<br/>
           · v2.4 外观与首航礼：每次升档弹全屏「新舰首航礼」（飞船占屏约 70%、性能对比条、分享新舰），同档只自动弹一次；Lv.5 起可自定义舰名（1–8 字，随机起名）。<br/>
           · v2.4 五星评价：5★ 垂速≤28 / 横速≤18 / 偏差≤20% 半宽 / 余油≥15L →「月神级完美着陆」；4★ 40/26/35% 且余油≥12L；3★ 55/36/52%；2★ 72/48/70%；1★ 成功即可；奖励倍率 1.0/1.2/1.45/1.75/2.2，4★ +1 零件、5★ +2 零件。<br/>
           · v2.4 分享与月面补给站：分享卡本地 Canvas 生成（3:4 / 9:16，四种模板），支持系统分享的手机一键微信/朋友圈/QQ；微信/抖音/微博/QQ 内置或电脑则保存图片 + 复制文案（预设 70+ 条，接口预留 AI）。分享成功送达 1 箱补给舱（不限次数、不计分）：矿石 2–8+补给站等级、20% 免修券、10% 零件、18% 纪念章（9 枚图鉴，重复折 3 矿石，集齐 9 枚领月神礼包并切下一主题）；里程 5/15/30/60 升 Lv.2–5。
@@ -396,6 +419,7 @@
   <script src="src/leaderboard.js"></script>
   <script src="src/game.js"></script>
   <script src="src/spaceBg.js"></script>
+  <script src="src/starBg.js"></script>
   <script src="src/renderer.js"></script>
   <script src="src/main.js"></script>
 </body>

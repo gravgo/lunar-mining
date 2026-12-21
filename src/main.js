@@ -9,7 +9,11 @@
   var game = new window.Lunar.Game(cfg, progress);
   var leaderboard = new window.Lunar.Leaderboard(cfg, storage);
   var canvas = document.getElementById("game");
-  var renderer = new window.Lunar.Renderer(canvas, cfg);
+  // v2.4.9 太空背景主题（station-earth 空间站看地球 / deep-starfield 深空星海）：先读偏好，让渲染层启动时只创建所选主题（不浪费一份初始化时间）
+  var BG_THEME_KEY = "lunar_mining_bg_theme_v1";
+  var savedBgTheme = null;
+  try { savedBgTheme = storage ? storage.getItem(BG_THEME_KEY) : null; } catch (e) { savedBgTheme = null; }
+  var renderer = new window.Lunar.Renderer(canvas, cfg, { bgTheme: savedBgTheme });
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -43,6 +47,10 @@
   function savePartsPref() { try { if (storage) storage.setItem(PARTS_PREF_KEY, JSON.stringify({ open: !!ui.partsOpen })); } catch (e) { /* ignore */ } }
   function saveAiAuto() { try { if (storage) storage.setItem(AI_AUTO_KEY, JSON.stringify({ on: !!ui.aiAuto, neverAsk: !!ui.aiNeverAsk })); } catch (e) { /* ignore */ } }
   function markSeenTier(t) { ui.seenTier = Math.max(ui.seenTier, t | 0); try { if (storage) storage.setItem(SEEN_TIER_KEY, String(ui.seenTier)); } catch (e) { /* ignore */ } }
+
+  // ---------- v2.4.9 太空背景主题：记住选择（启动恢复已在创建 renderer 时通过 opts.bgTheme 完成；无效 / 加载失败的旧偏好顺手清掉） ----------
+  ui.bgTheme = renderer.bgTheme || "station-earth";
+  if (savedBgTheme && savedBgTheme !== renderer.bgTheme) { try { if (storage) storage.removeItem(BG_THEME_KEY); } catch (e) { /* ignore */ } }
 
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]; });
@@ -575,6 +583,101 @@
   }
   function closePartsModal() {
     if ($("modal-parts")) $("modal-parts").classList.add("hidden");
+  }
+
+  // =====================================================================
+  // v2.4.9 太空背景主题选择（船坞「🌌 太空背景」弹窗：两张实时预览卡片，点卡片立即切换并记住）
+  // =====================================================================
+  var BG_THEMES = [
+    { id: "station-earth", ico: "🌍", name: "空间站看地球", badge: "默认",
+      desc: "像从空间站舷窗望向蔚蓝地球：银河斜贯夜空，三层视差星空缓缓漂移，地球 220 秒自转一圈，夜面城市灯光点点亮起。",
+      feats: ["220s 自转地球", "晨昏线 · 城市灯光", "空间站桁架与信标"] },
+    { id: "deep-starfield", ico: "🌌", name: "深空星海", badge: "新增",
+      desc: "星际巡航视角：紫青双色星云之间，银河带斜穿天际，远处螺旋星系缓缓旋转，环状行星悬浮，彗星拖着长尾掠过星海。",
+      feats: ["螺旋星系旋转", "三层星流拖尾", "环状行星 · 彗星"] }
+  ];
+  function bgThemeMeta(id) {
+    for (var i = 0; i < BG_THEMES.length; i++) if (BG_THEMES[i].id === id) return BG_THEMES[i];
+    return BG_THEMES[0];
+  }
+  // 只绘制「卡片缩略图」：拿到主题实例后直接 draw() 到 360×640 的预览画布（走同一套背景渲染，所见即所得）
+  function paintBgPreviews() {
+    BG_THEMES.forEach(function (t) {
+      var cv = document.querySelector('.bgtheme-canvas[data-bg-canvas="' + t.id + '"]');
+      if (!cv || !cv.getContext) return;
+      var c = cv.getContext("2d");
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, cv.width, cv.height);
+      var inst = null;
+      try { inst = renderer._ensureBgTheme ? renderer._ensureBgTheme(t.id) : null; } catch (e) { inst = null; }
+      if (!inst) { c.fillStyle = "#050816"; c.fillRect(0, 0, cv.width, cv.height); return; }
+      var pvT = t.id === "station-earth" ? 8.5 : 24.0; // 预览定格时刻：地球转到美洲+夜面城市灯；深空星海的彗星正好飞到天空中部
+      c.save();
+      c.setTransform(cv.width / 1080, 0, 0, cv.height / 1920, 0, 0);
+      try { inst.draw(c, pvT); } catch (e) { /* ignore */ }
+      c.restore();
+    });
+  }
+  function renderBgThemeList() {
+    var host = $("bgtheme-list");
+    if (!host) return;
+    var cur = renderer.bgTheme || "station-earth";
+    var html = "";
+    BG_THEMES.forEach(function (t) {
+      var active = t.id === cur;
+      html += '<button type="button" class="bgtheme-card' + (active ? " active" : "") + '" data-bg-theme="' + esc(t.id) + '" aria-pressed="' + (active ? "true" : "false") + '">' +
+        '<span class="bgtheme-preview"><canvas class="bgtheme-canvas" width="360" height="640" data-bg-canvas="' + esc(t.id) + '"></canvas>' +
+        '<span class="bgtheme-using">✓ 使用中</span></span>' +
+        '<span class="bgtheme-card-head"><span class="bgtheme-ico" aria-hidden="true">' + t.ico + '</span><b class="bgtheme-name">' + esc(t.name) + '</b><em class="bgtheme-badge">' + esc(t.badge) + '</em></span>' +
+        '<span class="bgtheme-desc">' + esc(t.desc) + '</span>' +
+        '<span class="bgtheme-feats">' + t.feats.map(function (f) { return '<i>' + esc(f) + '</i>'; }).join("") + '</span>' +
+        '</button>';
+    });
+    host.innerHTML = html;
+    paintBgPreviews();
+  }
+  function openBgThemeModal() {
+    var m = $("modal-bgtheme");
+    if (!m) return;
+    renderBgThemeList();
+    m.classList.remove("hidden");
+  }
+  function closeBgThemeModal() {
+    if ($("modal-bgtheme")) $("modal-bgtheme").classList.add("hidden");
+  }
+  function syncBgThemeCards() {
+    var cur = renderer.bgTheme || "station-earth";
+    var cards = document.querySelectorAll("#bgtheme-list .bgtheme-card");
+    for (var i = 0; i < cards.length; i++) {
+      var on = cards[i].getAttribute("data-bg-theme") === cur;
+      cards[i].classList.toggle("active", on);
+      cards[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    var btn = $("btn-bg-theme");
+    if (btn) btn.title = "当前太空背景：" + bgThemeMeta(cur).name;
+  }
+  // 应用太空背景主题：切换背景渲染 + 记住选择 + 刷新卡片高亮；失败保持原主题并提示
+  function applyBgTheme(id) {
+    var meta = null;
+    for (var i = 0; i < BG_THEMES.length; i++) if (BG_THEMES[i].id === id) meta = BG_THEMES[i];
+    if (!meta) return false;
+    if (renderer.bgTheme === id && renderer.spaceBg && renderer.spaceBg.isReady && renderer.spaceBg.isReady()) {
+      syncBgThemeCards();
+      return true;
+    }
+    var ok = false;
+    try { ok = renderer.setBgTheme(id); } catch (e) { ok = false; }
+    if (!ok) {
+      toast("该太空背景暂时无法加载，已保留当前背景", "bad");
+      log("切换太空背景失败：" + meta.name);
+      return false;
+    }
+    ui.bgTheme = renderer.bgTheme;
+    try { if (storage) storage.setItem(BG_THEME_KEY, ui.bgTheme); } catch (e) { /* ignore */ }
+    syncBgThemeCards();
+    toast("太空背景已切换：" + meta.name, "good");
+    log("太空背景切换为「" + meta.name + "」（主题 " + ui.bgTheme + "，已记住选择）");
+    return true;
   }
 
   function updateZoneLine() {
@@ -1776,6 +1879,7 @@
   function startRound() {
     sound.ensure();
     if (game.isRunning()) return { ok: false, code: "already_running" };
+    clearAllInputs();
     var r = game.startRound();
     if (r.ok) log("出发采矿：" + (game.zone().name) + " · 第 " + r.round + " 次着陆");
     return r;
@@ -1801,7 +1905,7 @@
   // =====================================================================
   // 弹窗辅助
   // =====================================================================
-  var MODAL_IDS = ["modal-ceremony", "modal-share", "modal-supply", "modal-rename", "modal-parts", "modal-ai-confirm"];
+  var MODAL_IDS = ["modal-ceremony", "modal-share", "modal-supply", "modal-rename", "modal-parts", "modal-bgtheme", "modal-ai-confirm"];
   function anyModalOpen() {
     for (var i = 0; i < MODAL_IDS.length; i++) { var el = $(MODAL_IDS[i]); if (el && !el.classList.contains("hidden")) return MODAL_IDS[i]; }
     return null;
@@ -1819,6 +1923,7 @@
     if (top === "modal-share") { closeShareModal(); return true; }
     if (top === "modal-rename") { closeRename(); return true; }
     if (top === "modal-parts") { closePartsModal(); return true; }
+    if (top === "modal-bgtheme") { closeBgThemeModal(); return true; }
     if (top === "modal-ai-confirm") { $("modal-ai-confirm").classList.add("hidden"); return true; }
     if (top === "modal-supply") {
       var su = ui.supply;
@@ -1900,6 +2005,17 @@
   if ($("btn-parts-close")) $("btn-parts-close").addEventListener("click", function () { sound.blip(); closePartsModal(); });
   if ($("btn-parts-done")) $("btn-parts-done").addEventListener("click", function () { sound.blip(); closePartsModal(); });
   if ($("modal-parts")) $("modal-parts").addEventListener("click", function (e) { if (e.target === this) { sound.blip(); closePartsModal(); } });
+  // 太空背景：船坞「🌌 太空背景」→ 弹窗点卡片即切换（关闭：✕ / 完成 / 点遮罩 / Esc）
+  if ($("btn-bg-theme")) $("btn-bg-theme").addEventListener("click", function () { sound.ensure(); sound.blip(); openBgThemeModal(); });
+  if ($("btn-bgtheme-close")) $("btn-bgtheme-close").addEventListener("click", function () { sound.blip(); closeBgThemeModal(); });
+  if ($("btn-bgtheme-done")) $("btn-bgtheme-done").addEventListener("click", function () { sound.blip(); closeBgThemeModal(); });
+  if ($("modal-bgtheme")) $("modal-bgtheme").addEventListener("click", function (e) { if (e.target === this) { sound.blip(); closeBgThemeModal(); } });
+  if ($("bgtheme-list")) $("bgtheme-list").addEventListener("click", function (e) {
+    var card = e.target && e.target.closest ? e.target.closest("[data-bg-theme]") : null;
+    if (!card) return;
+    sound.ensure(); sound.blip();
+    applyBgTheme(card.getAttribute("data-bg-theme"));
+  });
   if ($("modal-rename")) $("modal-rename").addEventListener("click", function (e) { if (e.target === this) closeRename(); });
   if ($("modal-ai-confirm")) $("modal-ai-confirm").addEventListener("click", function (e) { if (e.target === this) { this.classList.add("hidden"); sound.blip(); } });
 
@@ -2154,8 +2270,20 @@
   var keys = { left: false, right: false, thrust: false };
   var touchHold = { left: [], right: [], thrust: [] };
   var pulseUntil = { left: 0, right: 0, thrust: 0 };
+  // v3.0 P0 节流两档：记录主推最近一次按下时间戳（键盘/触屏统一），用于点按脉冲 / 长按满推判定
+  var thrustDownAt = 0;
   var touchBtns = { left: $("tc-left"), right: $("tc-right"), thrust: $("tc-thrust") };
   var uiTouch = { visible: null };
+
+  // 节流档位配置（缺省兜底，与 config/game.json → graybox.throttle 对齐）
+  function throttleCfg() {
+    var gb = (cfg && cfg.graybox) || {}, th = gb.throttle || {};
+    return {
+      enabled: gb.enabled !== false && th.enabled !== false,
+      holdMs: th.holdMs != null ? th.holdMs : 180,
+      pulseThrustRatio: th.pulseThrustRatio != null ? th.pulseThrustRatio : 0.5
+    };
+  }
 
   function keyAction(e) {
     if (e.key === "ArrowUp" || e.key === " " || e.code === "Space" || e.key === "w" || e.key === "W") return "thrust";
@@ -2167,6 +2295,7 @@
     keys.left = keys.right = keys.thrust = false;
     touchHold.left = []; touchHold.right = []; touchHold.thrust = [];
     pulseUntil.left = pulseUntil.right = pulseUntil.thrust = 0;
+    thrustDownAt = 0;
     ["left", "right", "thrust"].forEach(function (k) { if (touchBtns[k]) touchBtns[k].classList.remove("pressed"); });
     if (game) game.setInput(null);
   }
@@ -2217,6 +2346,7 @@
     var act = keyAction(e);
     if (!act) return;
     if (game.phase === "FLYING" || game.phase === "COUNTDOWN") {
+      if (act === "thrust" && !keys.thrust && !e.repeat) thrustDownAt = performance.now();
       keys[act] = true;
       e.preventDefault();
       sound.ensure();
@@ -2224,7 +2354,10 @@
   });
   window.addEventListener("keyup", function (e) {
     var act = keyAction(e);
-    if (act) keys[act] = false;
+    if (act) {
+      keys[act] = false;
+      if (act === "thrust" && !keys.thrust) thrustDownAt = 0;
+    }
   });
   window.addEventListener("blur", clearAllInputs);
   document.addEventListener("visibilitychange", function () { if (document.hidden) clearAllInputs(); });
@@ -2239,6 +2372,7 @@
         if (now - h.t0 < PULSE_MS) pulseUntil[ch] = Math.max(pulseUntil[ch], h.t0 + PULSE_MS);
       }
     }
+    if (ch === "thrust" && list.length === 0) thrustDownAt = 0;
     if (!list.length && touchBtns[ch]) touchBtns[ch].classList.remove("pressed");
   }
   function bindTouchButton(ch) {
@@ -2256,6 +2390,7 @@
       }
       touchHold[ch] = touchHold[ch].filter(function (h) { return h.id !== e.pointerId; });
       touchHold[ch].push({ id: e.pointerId, t0: performance.now() });
+      if (ch === "thrust" && thrustDownAt === 0) thrustDownAt = performance.now();
       pulseUntil[ch] = 0;
       btn.classList.add("pressed");
       if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) { /* ignore */ } }
@@ -2274,12 +2409,22 @@
     if (touchCount(ch) > 0) return true;
     return now < pulseUntil[ch];
   }
+  // v3.0 P0 节流两档：主推档位 1=脉冲（短按/脉冲窗口），2=满推（长按超过 holdMs）；开关关闭时一律满推
+  function thrustLevel(now) {
+    var tc = throttleCfg();
+    if (!tc.enabled) return 2;
+    if (!channelActive("thrust", now)) return 2;
+    var downAt = thrustDownAt;
+    // 触屏脉冲窗口（已松开的短按）按脉冲档处理；按住状态按已持续时长判定
+    if (downAt === 0) return 1;
+    return (now - downAt >= tc.holdMs) ? 2 : 1;
+  }
   function applyInput(now) {
     if (game.phase === "FLYING") {
       var strafe = 0;
       if (channelActive("left", now)) strafe = -1;
       else if (channelActive("right", now)) strafe = 1;
-      game.setInput({ thrust: channelActive("thrust", now), strafe: strafe });
+      game.setInput({ thrust: channelActive("thrust", now), thrustLevel: thrustLevel(now), strafe: strafe });
     } else {
       game.setInput(null);
     }
@@ -2401,6 +2546,7 @@
     swapCopy: swapCopy, doSaveImage: doSaveImage, doSystemShare: doSystemShare, shareEnv: shareEnv,
     cmpItems: cmpItems, synthLevelsForTier: synthLevelsForTier,
     fitStage: fitStage, toast: toast, resetSave: resetSave, closeAllModals: closeAllModals,
+    openBgThemeModal: openBgThemeModal, closeBgThemeModal: closeBgThemeModal, applyBgTheme: applyBgTheme, bgThemes: BG_THEMES,
     toggleConsole: setConsoleVisible, touchBtns: touchBtns, keys: keys, ui: ui,
     lastFun: null, lastRank: null, lastResult: null
   };

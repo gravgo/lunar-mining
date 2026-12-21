@@ -129,6 +129,11 @@
     var params = Object.assign({}, cfg.physics, stats, {
       gravity: gravity
     });
+    // v3.0 P0 节流两档：把脉冲档推力比例注入本局物理参数（开关关闭时 physics 不读该字段，等价满推）
+    var gb = cfg.graybox || {}, th = gb.throttle || {};
+    if (gb.enabled !== false && th.enabled !== false) {
+      params.pulseThrustRatio = th.pulseThrustRatio != null ? th.pulseThrustRatio : 0.5;
+    }
     this.physics.configure(params);
     this.roundGravity = gravity;
     this.roundTier = tier;
@@ -252,12 +257,13 @@
     return fun;
   };
 
-  // 手动操控：并行双通道 { thrust: bool, strafe: -1|0|1 }；缺失或非法值按「无操作」处理
+  // 手动操控：并行双通道 { thrust: bool, strafe: -1|0|1, thrustLevel: 1|2 }；缺失或非法值按「无操作」处理
   Game.prototype.setInput = function (input) {
     var inp = (input && typeof input === "object") ? input : {};
     this.input = {
       thrust: !!inp.thrust,
-      strafe: (inp.strafe === -1 || inp.strafe === 1) ? inp.strafe : 0
+      strafe: (inp.strafe === -1 || inp.strafe === 1) ? inp.strafe : 0,
+      thrustLevel: inp.thrustLevel === 1 ? 1 : 2
     };
   };
 

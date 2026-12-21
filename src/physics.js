@@ -29,7 +29,7 @@
     this.fuelMax = typeof opts.fuelMax === "number" ? opts.fuelMax : p.fuelMax;
     this.fuel = typeof opts.fuel === "number" ? opts.fuel : this.fuelMax;
     this.time = 0;
-    this.flags = { thrusting: false, strafeLeft: false, strafeRight: false, damping: false, autoSteady: false, burst: false, noFuel: false };
+    this.flags = { thrusting: false, strafeLeft: false, strafeRight: false, damping: false, autoSteady: false, burst: false, noFuel: false, thrustLevel: 2 };
   };
 
   Physics.prototype._spend = function (amount) {
@@ -39,10 +39,12 @@
   };
 
   // 输入规范化：非法输入按「无操作」处理
+  // thrustLevel：0 关 / 1 脉冲档（小推力）/ 2 满推档；缺省按满推兼容旧调用
   Physics.prototype._normInput = function (input) {
     var inp = (input && typeof input === "object") ? input : {};
     var strafe = (inp.strafe === -1 || inp.strafe === 1) ? inp.strafe : 0;
-    return { thrust: !!inp.thrust, strafe: strafe };
+    var level = inp.thrustLevel === 1 ? 1 : 2;
+    return { thrust: !!inp.thrust, strafe: strafe, thrustLevel: level };
   };
 
   // 主步进：input = { thrust, strafe }；thrust 与 strafe 可同时生效；mods 预留增益状态
@@ -63,8 +65,11 @@
     if (inp.thrust) {
       if (hasFuel) {
         f.thrusting = true;
-        ay -= p.thrust * thrustScale;
-        this._spend(p.fuelPushPerSec * dt);
+        // v3.0 P0 节流两档：脉冲档（thrustLevel=1）推力与油耗按比例缩放；满推档 100%
+        var thrRatio = inp.thrustLevel === 1 ? (p.pulseThrustRatio != null ? p.pulseThrustRatio : 0.5) : 1;
+        f.thrustLevel = inp.thrustLevel;
+        ay -= p.thrust * thrRatio * thrustScale;
+        this._spend(p.fuelPushPerSec * thrRatio * dt);
       } else {
         f.noFuel = true;
       }

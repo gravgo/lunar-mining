@@ -69,10 +69,11 @@
     return arr;
   }
 
-  function Renderer(canvas, cfg) {
+  function Renderer(canvas, cfg, opts) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.cfg = cfg || root.LUNAR_CONFIG || {};
+    this._opts = opts || {};
     this.particles = [];
     this.rings = [];
     this.texts = [];
@@ -112,6 +113,11 @@
     this._shipSprites = {};
     this._shipDrawInfo = null;
     // v2.4.8：动态太空背景「空间站看地球」（spaceBg.js 程序化银河星空 + 缓慢自转地球 + 空间站前景）
+    // v2.4.9：新增第二套动态主题「深空星海」（starBg.js），可在构造时通过 opts.bgTheme 指定启动主题（默认「空间站看地球」）；
+    // 两套主题各自按需创建并缓存（启动只创建所选主题，避免多花一份初始化时间）
+    this.bgTheme = (opts && typeof opts.bgTheme === "string" && BG_THEMES.indexOf(opts.bgTheme) >= 0) ? opts.bgTheme : BG_THEMES[0];
+    this._bgCache = {};
+    this._bgFailed = {};
     this.spaceBg = null;
     this.spaceBgFailed = false;
     this._initSpaceBg();
@@ -558,21 +564,63 @@
 
   // ---------- 绘制：背景 ----------
   // v2.4.8：优先使用 spaceBg.js 的动态太空背景（空间站看地球）；模块缺失或初始化失败则回退旧版静态星空
-  Renderer.prototype._initSpaceBg = function () {
-    if (this.spaceBg || this.spaceBgFailed) return this.spaceBg;
-    if (!root.Lunar || typeof root.Lunar.SpaceBg !== "function") { this.spaceBgFailed = true; return null; }
+  // v2.4.9：可切换主题（station-earth「空间站看地球」/ deep-starfield「深空星海」），各自按需创建并缓存；请求的主题不可用时退回默认主题再退旧静态背景
+  var BG_THEMES = ["station-earth", "deep-starfield"];
+  var BG_CTORS = { "station-earth": "SpaceBg", "deep-starfield": "StarBg" };
+
+  // 取（或首次创建）指定主题的背景实例；失败返回 null 并记住失败，不反复重试
+  Renderer.prototype._ensureBgTheme = function (theme) {
+    var t = theme || this.bgTheme || BG_THEMES[0];
+    if (!this._bgCache) this._bgCache = {};
+    if (!this._bgFailed) this._bgFailed = {};
+    if (this._bgCache[t]) return this._bgCache[t];
+    if (this._bgFailed[t]) return null;
+    var ctorName = BG_CTORS[t];
+    var Ctor = (root.Lunar && ctorName) ? root.Lunar[ctorName] : null;
+    if (typeof Ctor !== "function") { this._bgFailed[t] = true; return null; }
     try {
-      this.spaceBg = new root.Lunar.SpaceBg({ width: W, height: H });
-      if (this.spaceBg && this.spaceBg.isReady && !this.spaceBg.isReady()) { this.spaceBgFailed = true; this.spaceBg = null; }
+      var inst = new Ctor({ width: W, height: H });
+      if (!inst || (inst.isReady && !inst.isReady())) { this._bgFailed[t] = true; return null; }
+      this._bgCache[t] = inst;
+      return inst;
     } catch (e) {
-      this.spaceBgFailed = true;
-      this.spaceBg = null;
+      this._bgFailed[t] = true;
+      return null;
     }
+  };
+
+  Renderer.prototype._initSpaceBg = function (theme) {
+    var t = theme || this.bgTheme || BG_THEMES[0];
+    if (BG_THEMES.indexOf(t) < 0) t = BG_THEMES[0];
+    this.bgTheme = t;
+    var inst = this._ensureBgTheme(t);
+    if (!inst && t !== BG_THEMES[0]) {
+      // 请求的主题不可用：退回默认主题（仍失败则回退旧版静态星空）
+      this.bgTheme = BG_THEMES[0];
+      inst = this._ensureBgTheme(BG_THEMES[0]);
+    }
+    this.spaceBg = inst || null;
+    this.spaceBgFailed = !this.spaceBg;
     return this.spaceBg;
   };
 
+  // v2.4.9 切换太空背景主题：成功则 this.bgTheme / this.spaceBg 指向新主题实例并返回 true；主题未知或初始化失败返回 false（保持原主题不变）
+  Renderer.prototype.setBgTheme = function (theme) {
+    if (BG_THEMES.indexOf(theme) < 0) return false;
+    var inst = this._ensureBgTheme(theme);
+    if (!inst) return false;
+    this.bgTheme = theme;
+    this.spaceBg = inst;
+    this.spaceBgFailed = false;
+    return true;
+  };
+
+  Renderer.prototype.hasBgTheme = function (theme) {
+    return BG_THEMES.indexOf(theme) >= 0 && !(this._bgFailed && this._bgFailed[theme]);
+  };
+
   Renderer.prototype._drawBackground = function (game) {
-    var bg = this._initSpaceBg();
+    var bg = this.spaceBg || this._initSpaceBg();
     if (bg) {
       // 减少动态效果偏好：定格在 t=0 的静止画面
       var bgT = this.reducedMotion ? 0 : this.time;
@@ -1672,7 +1720,7 @@
       ["矿区重力", Math.round(p.params.gravity != null ? p.params.gravity : (zone.gravity || cfg.gravity || 130)) + " px/s²", C.ink],
       ["基础矿石", "★" + (zone.baseOre || 0) + " · 5★ ×2.2", C.gold],
       ["月核零件", (zone.baseParts || 0) > 0 ? "★" + zone.baseParts + " · 4★+1 / 5★+2" : "4★ / 5★ 掉落 +1/+2", C.cyan],
-      ["五星门槛", "垂≤28 横≤18 余油≥15L", C.gold],
+      ["五星", "垂≤28 横≤18 余油≥15L", C.gold],
       ["躲过陨石", (game.meteorField ? game.meteorField.dodged : 0) + " 颗", C.cyan]
     ];
     for (var r = 0; r < rows.length; r++) {
@@ -1680,10 +1728,19 @@
       ctx.textAlign = "left";
       ctx.fillStyle = C.inkDim;
       ctx.font = "600 20px 'PingFang SC','Microsoft YaHei',sans-serif";
+      var lw = ctx.measureText(rows[r][0]).width;
+      // v2.4.9 自适应字号：数值较长时逐步缩小数值字号，保证与左侧标签至少留 14px 间隙（修复「月核零件 / 五星门槛」两行文字相撞看不清）
+      var vfont = 20;
+      ctx.font = "700 " + vfont + "px 'PingFang SC','Microsoft YaHei',sans-serif";
+      var vwTxt = ctx.measureText(rows[r][1]).width;
+      while (vfont > 14 && lw + 14 + vwTxt > vw - 40) {
+        vfont -= 1;
+        ctx.font = "700 " + vfont + "px 'PingFang SC','Microsoft YaHei',sans-serif";
+        vwTxt = ctx.measureText(rows[r][1]).width;
+      }
       ctx.fillText(rows[r][0], vx + 20, ry);
       ctx.textAlign = "right";
       ctx.fillStyle = rows[r][2];
-      ctx.font = "700 20px 'PingFang SC','Microsoft YaHei',sans-serif";
       ctx.fillText(rows[r][1], vx + vw - 20, ry);
     }
 

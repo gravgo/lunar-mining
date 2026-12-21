@@ -873,6 +873,14 @@
     "lightMaxR": 1.2,
     "heavyMinR": 1.8
   },
+  "graybox": {
+    "enabled": true,
+    "throttle": {
+      "enabled": true,
+      "holdMs": 180,
+      "pulseThrustRatio": 0.5
+    }
+  },
   "supply": {
     "enabled": true,
     "oreMin": 2,
