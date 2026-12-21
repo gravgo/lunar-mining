@@ -32,6 +32,12 @@
     timeout: { shake: 0.22, flash: 0.3, vignette: 0.4, puffs: 12, blink: 2 }
   };
   var CONFETTI_COLORS = ["#ffd45c", "#fff6d6", "#58e08a", "#7fd3ff", "#ffb347", "#ffffff"];
+  // v2.4.5：飞行/着陆飞船视觉放大（只放大画面，不改物理判定尺寸 footHalfWidth / shipHalfHeight）
+  var SHIP_SCALE = 2;
+  // 放大后飞船的视觉外沿（相对物理中心 p.y）：船顶约 -172（含天线），船底 +46（锚点 p.y+shipHalfHeight=44，脚垫仍贴地）
+  // 飘在飞船上方/落在飞船上的提示文字用这两个常量避让，避免压住放大后的船身
+  var SHIP_TOP_OFF = 172;
+  var SHIP_LABEL_UP = SHIP_TOP_OFF + 24; // 196：贴着头顶上方 24px
 
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -298,8 +304,9 @@
       for (var j2 = 0; j2 < 16; j2++) this.spawn(x + (Math.random() - 0.5) * 140, gy - 10 - Math.random() * 30, { color: j2 % 2 ? C.gold : "#fff1c9", shape: "star", speed: 150, life: 1.1, gravity: -60, size: 9, drag: 1.4 });
       this.ring(x, gy, { color: C.safe, r0: 30, r1: 300, life: 1.1, width: 6 });
       this.ring(x, gy, { color: "#d7ffe7", r0: 18, r1: 190, life: 0.75, width: 4 });
-      this.floatText(x, gy - 120, d.stars >= 3 ? "完美着陆！" : (d.stars === 2 ? "漂亮着陆！" : "着陆成功"), C.gold, 44);
-      if (d.rewards) this.floatText(x, gy - 178, "矿石 +" + d.rewards.totalOre + (d.rewards.parts ? " · 月核零件 +" + d.rewards.parts : ""), C.green, 30);
+      // v2.4.5：飞船放大 2× 后船顶在 gy-216（落地时），着陆提示文字整体上移，避免压在船身上
+      this.floatText(x, gy - 240, d.stars >= 3 ? "完美着陆！" : (d.stars === 2 ? "漂亮着陆！" : "着陆成功"), C.gold, 44);
+      if (d.rewards) this.floatText(x, gy - 300, "矿石 +" + d.rewards.totalOre + (d.rewards.parts ? " · 月核零件 +" + d.rewards.parts : ""), C.green, 30);
       // ---------- v2.2 解压反馈（成功） ----------
       var fb = this._fb(), tier = d.stars >= 3 ? "three" : (d.stars === 2 ? "two" : "one");
       var fun = d.fun || {};
@@ -413,9 +420,10 @@
           this._startVignette("255,60,50", fx.vignette != null ? fx.vignette : 0.45, 0.55);
           this._startSlowmo("fail", fx);
         } else { this.shake = 0; this.flash = 0; }
-        this.floatText(cx, Math.max(120, cy - 140), isMeteor ? "被陨石击中！" : "坠毁！", C.red, 56);
-        this.floatText(cx, Math.max(170, cy - 84), isMeteor ? "空中现炸 · 飞船解体" : "重摔落地 · 飞船解体", "#ffb3b3", 26);
-        if (d.rewards) this.floatText(cx, Math.max(200, cy - 190), "维修费 -" + d.rewards.repairPaid + " 矿石", "#ffb3b3", 26);
+        // v2.4.5：坠毁文字整体上移到 2× 船体（船顶约 cy-172）之外
+        this.floatText(cx, Math.max(170, cy - 246), isMeteor ? "被陨石击中！" : "坠毁！", C.red, 56);
+        this.floatText(cx, Math.max(214, cy - 190), isMeteor ? "空中现炸 · 飞船解体" : "重摔落地 · 飞船解体", "#ffb3b3", 26);
+        if (d.rewards) this.floatText(cx, Math.max(110, cy - 302), "维修费 -" + d.rewards.repairPaid + " 矿石", "#ffb3b3", 26);
       } else if (!isTimeout) {
         // 兼容路径（failFx 关闭时沿用旧版三层冲击波）
         this.ring(cx, cy, { color: "#ffd15c", r0: 20, r1: 460, life: 0.75, width: 14 });
@@ -432,9 +440,9 @@
         this.shake = fbc.enabled ? (fsk != null ? fsk : 1.0) : 1.0;
         this.shakeDecay = 1.6;
         this.shakeRotActive = false;
-        this.floatText(cx, cy - 140, "坠毁！", C.red, 56);
-        this.floatText(cx, cy - 84, "重摔落地 · 飞船解体", "#ffb3b3", 26);
-        if (d.rewards) this.floatText(cx, cy - 190, "维修费 -" + d.rewards.repairPaid + " 矿石", "#ffb3b3", 26);
+        this.floatText(cx, cy - 246, "坠毁！", C.red, 56);
+        this.floatText(cx, cy - 190, "重摔落地 · 飞船解体", "#ffb3b3", 26);
+        if (d.rewards) this.floatText(cx, cy - 302, "维修费 -" + d.rewards.repairPaid + " 矿石", "#ffb3b3", 26);
         if (fbc.enabled) this._spawnPuffs(6, cx, cy - 30, "#e3e7ef", true);
         if (!this.reducedMotion && fbc.enabled) this._startSlowmo("success");
       }
@@ -452,8 +460,8 @@
             this.shakeRotActive = false;
             this._startVignette("200,205,220", tfx.vignette != null ? tfx.vignette : 0.4, 0.55);
           } else { this.shake = 0; this.flash = 0; }
-          this.floatText(cx, Math.min(cy, 1500) - 100, "任务超时", C.inkDim, 44);
-          this.floatText(cx, Math.min(cy, 1500) - 44, "任务超时 · 电量耗尽", C.inkDim, 30);
+          this.floatText(cx, Math.min(cy, 1500) - 282, "任务超时", C.inkDim, 44);
+          this.floatText(cx, Math.min(cy, 1500) - 226, "任务超时 · 电量耗尽", C.inkDim, 30);
         }
         if (this.reducedMotion) { this.shake = 0; this.flash = 0; }
         var txC = fbc.text || DEFAULT_FB.text;
@@ -475,16 +483,16 @@
         this.spawn(d.x + (Math.random() - 0.5) * (d.r || 30) * 2, d.y - 4, { color: "#8a867c", shape: "smoke", speed: 90, life: 0.9, gravity: -30, size: 16, drag: 1.6, angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.6 });
       }
     } else if (ev.type === "meteor_dodge") {
-      if (d.nearMiss) this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - 90, "擦肩而过！", C.cyan, 30);
+      if (d.nearMiss) this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - SHIP_LABEL_UP, "擦肩而过！", C.cyan, 30);
     } else if (ev.type === "like_fuel") {} else if (ev.type === "like_fuel") {
-      this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - 60, "点赞助力 燃料+" + (d.fuelDelta || ""), C.green, 28);
+      this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - SHIP_LABEL_UP, "点赞助力 燃料+" + (d.fuelDelta || ""), C.green, 28);
     } else if (ev.type === "window") {
       var sp2 = this._shipPos || { x: 540, y: 600 };
       if (d.comboReward > 0) {
-        this.floatText(sp2.x, sp2.y - 122, "全房合力 ×" + d.combo + " · 燃料 +" + d.comboReward, C.gold, 34);
+        this.floatText(sp2.x, sp2.y - (SHIP_LABEL_UP + 8), "全房合力 ×" + d.combo + " · 燃料 +" + d.comboReward, C.gold, 34);
         this.ring(sp2.x, sp2.y, { color: C.gold, r0: 24, r1: 210, life: 0.7, width: 5 });
       } else if (d.combo >= 3) {
-        this.floatText(sp2.x, sp2.y - 110, "全房合力 ×" + d.combo, C.gold, 28);
+        this.floatText(sp2.x, sp2.y - SHIP_LABEL_UP, "全房合力 ×" + d.combo, C.gold, 28);
       }
     }
   };
@@ -494,16 +502,16 @@
     var x = ship.x, y = ship.y, i, id = g.id || "";
     var cnt = d.count || 1;
     if (id === "star") {
-      this.floatText(x, y - 96, "小星星 · 燃料 +" + (g.amount || 6) * cnt, C.gold, 34);
+      this.floatText(x, y - SHIP_LABEL_UP, "小星星 · 燃料 +" + (g.amount || 6) * cnt, C.gold, 34);
       for (i = 0; i < 14; i++) this.spawn(x + (Math.random() - 0.5) * 110, y + (Math.random() - 0.5) * 110, { color: i % 2 ? "#fff1c9" : C.gold, shape: "star", speed: 150, life: 1.0, gravity: -30, size: 12, drag: 1.6 });
       this.ring(x, y, { color: C.gold, r0: 20, r1: 130, life: 0.55, width: 4 });
     } else if (id === "energy") {
-      this.floatText(x, y - 96, "能量棒 · 燃料 +" + (g.amount || 15) * cnt, C.green, 38);
+      this.floatText(x, y - SHIP_LABEL_UP, "能量棒 · 燃料 +" + (g.amount || 15) * cnt, C.green, 38);
       this.beams.push({ kind: "column", x: x, y: y, color: C.green, life: 0, maxLife: 0.75, w: 30 });
       for (i = 0; i < 26; i++) this.spawn(x + (Math.random() - 0.5) * 120, y + 30 + Math.random() * 60, { color: i % 3 === 0 ? "#eaffef" : C.green, speed: 260, life: 0.9, gravity: -420, angle: -Math.PI / 2 + (Math.random() - 0.5) * 0.5, size: 6 });
       this.ring(x, y, { color: C.green, r0: 24, r1: 170, life: 0.6, width: 5 });
     } else if (id === "shield") {
-      this.floatText(x, y - 100, "能量护盾 +" + cnt, C.cyan, 38);
+      this.floatText(x, y - SHIP_LABEL_UP, "能量护盾 +" + cnt, C.cyan, 38);
       this.ring(x, y, { color: C.cyan, r0: 30, r1: 300, life: 1.0, width: 8 });
       this.ring(x, y, { color: "#bfe9ff", r0: 20, r1: 200, life: 0.7, width: 5 });
       for (i = 0; i < 26; i++) {
@@ -511,21 +519,21 @@
         this.spawn(x + Math.cos(a) * 70, y + Math.sin(a) * 70, { color: C.cyan, speed: 120, life: 0.9, gravity: 0, angle: a, size: 5 });
       }
     } else if (id === "robot") {
-      this.floatText(x, y - 100, "月球机器人 · 自动稳姿 " + (g.seconds || 6) * cnt + "s", C.cyan, 36);
+      this.floatText(x, y - SHIP_LABEL_UP, "月球机器人 · 自动稳姿 " + (g.seconds || 6) * cnt + "s", C.cyan, 36);
       this.ring(x, y, { color: C.cyan, r0: 30, r1: 240, life: 0.8, width: 6 });
       for (i = 0; i < 20; i++) {
         var a2 = Math.random() * Math.PI * 2;
         this.spawn(x + Math.cos(a2) * 80, y + Math.sin(a2) * 80, { color: "#9fe8ff", shape: "streak", speed: 200, life: 0.8, gravity: 0, angle: a2, size: 5 });
       }
     } else if (id === "reverse") {
-      this.floatText(x, y - 110, "超级反推!!", C.amber, 48);
+      this.floatText(x, y - (SHIP_LABEL_UP + 8), "超级反推!!", C.amber, 48);
       this.ring(x, y, { color: C.amber, r0: 20, r1: 420, life: 0.75, width: 12 });
       this.ring(x, y, { color: "#fff1c9", r0: 10, r1: 300, life: 0.55, width: 7 });
       for (i = 0; i < 46; i++) this.spawn(x + (Math.random() - 0.5) * 60, y + 40, { color: ["#ffd15c", "#ff7a1a", "#fff1c9"][i % 3], speed: 420, life: 1.0, gravity: 240, angle: Math.PI / 2 + (Math.random() - 0.5) * 1.0, size: 8 });
       this.flash = Math.max(this.flash, 0.28);
       this.shake = Math.max(this.shake, 0.45);
     } else if (id === "blessing") {
-      this.floatText(x, y - 120, "月球祝福!!", C.gold, 52);
+      this.floatText(x, y - (SHIP_LABEL_UP + 8), "月球祝福!!", C.gold, 52);
       this.ring(x, y, { color: C.gold, r0: 30, r1: 460, life: 1.1, width: 12 });
       this.ring(x, y, { color: "#fff1c9", r0: 20, r1: 330, life: 0.85, width: 8 });
       this.ring(x, y, { color: C.safe, r0: 10, r1: 220, life: 0.6, width: 5 });
@@ -534,7 +542,7 @@
       this.flash = Math.max(this.flash, 0.32);
       this.shake = Math.max(this.shake, 0.28);
     } else {
-      this.floatText(x, y - 96, g.name + " ×" + cnt, col, 36);
+      this.floatText(x, y - SHIP_LABEL_UP, g.name + " ×" + cnt, col, 36);
       for (i = 0; i < 22; i++) this.spawn(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 40, { color: col, speed: 260, life: 1.1, gravity: -40, size: 6 });
       this.ring(x, y, { color: col, r0: 30, r1: 260, life: 0.9, width: 7 });
     }
@@ -745,17 +753,26 @@
     var ctx = this.ctx, p = game.physics, f = p.flags, t = this.time;
     this._shipPos = { x: p.x, y: p.y };
 
+    // v2.4.5：飞船整体视觉放大 SHIP_SCALE（2×）。缩放锚点落在底部触地面（p.y + shipHalfHeight）：
+    // 脚垫放大后仍贴着着陆面不陷进地形；护盾圈 / 自动稳姿环 / 环绕机器人 / 光晕 / 火焰 / 起落架 / 天线随同一矩阵等比放大。
+    var anchorY = (p.params && p.params.shipHalfHeight) || 44;
+    ctx.save();
+    ctx.translate(p.x, p.y + anchorY); // 锚点：底部触地面
+    ctx.rotate(p.tilt || 0);           // 仅视觉倾斜（±5°），物理姿态恒垂直
+    ctx.scale(SHIP_SCALE, SHIP_SCALE);
+    ctx.translate(0, -anchorY);        // 之后沿用原 1× 本地坐标书写，自动 2× 放大
+
     // 护盾光圈
     if (game.shield > 0) {
-      var sh = ctx.createRadialGradient(p.x, p.y, 30, p.x, p.y, 96);
+      var sh = ctx.createRadialGradient(0, 0, 30, 0, 0, 96);
       sh.addColorStop(0, "rgba(127,211,255,0.05)");
       sh.addColorStop(0.7, "rgba(127,211,255,0.16)");
       sh.addColorStop(1, "rgba(127,211,255,0.38)");
       ctx.fillStyle = sh;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 96, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, 96, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = "rgba(127,211,255,0.85)";
       ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 96, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 96, 0, Math.PI * 2); ctx.stroke();
     }
     // 自动稳姿光环
     if (f.autoSteady) {
@@ -763,12 +780,12 @@
       ctx.strokeStyle = "rgba(127,211,255," + (0.45 + 0.3 * Math.sin(t * 8)) + ")";
       ctx.lineWidth = 4;
       ctx.setLineDash([14, 10]);
-      ctx.beginPath(); ctx.arc(p.x, p.y, 78, t * 2, t * 2 + Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 78, t * 2, t * 2 + Math.PI * 2); ctx.stroke();
       ctx.restore();
       // 环绕飞船的两只小机器人（自动稳姿期间可见）
       for (var ri = 0; ri < 2; ri++) {
         var ra = t * 2.4 + ri * Math.PI;
-        var rx = p.x + Math.cos(ra) * 104, ry = p.y + Math.sin(ra) * 104;
+        var rx = Math.cos(ra) * 104, ry = Math.sin(ra) * 104;
         ctx.fillStyle = "rgba(127,211,255,0.22)";
         ctx.beginPath(); ctx.arc(rx, ry, 20, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = "#dfe7f5";
@@ -783,9 +800,6 @@
       }
     }
 
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.tilt || 0); // 仅视觉倾斜（±5°），物理姿态恒垂直
     var tier = (game.progress && game.progress.shipTier) ? game.progress.shipTier() : ((game.result && game.result.shipTier) || 1);
     // v2.3：高级外观光晕（Lv.6 青光 / Lv.9 金白光环）
     if (tier >= 6 && !this.reducedMotion) {
@@ -827,6 +841,18 @@
         fg.addColorStop(0.65, "rgba(255,130,30,0.55)");
         fg.addColorStop(1, "rgba(255,90,20,0)");
       }
+      ctx.fillStyle = fg;
+      // v2.4.5：喷口辉光（飞船放大后补一层柔光，推进反馈更通透；Lv.6+ 蓝白 / 低阶暖橙）
+      var engCol = tier >= 6 ? "120,205,255" : "255,176,72";
+      var engW = 46 + 6 * Math.sin(t * 34);
+      var eng = ctx.createRadialGradient(0, 46, 2, 0, 46, 64);
+      eng.addColorStop(0, "rgba(255,255,255,0.8)");
+      eng.addColorStop(0.32, "rgba(" + engCol + ",0.4)");
+      eng.addColorStop(1, "rgba(" + engCol + ",0)");
+      ctx.fillStyle = eng;
+      ctx.beginPath();
+      ctx.ellipse(0, 46, engW * (0.85 + 0.15 * thrustPower), 34 * (0.8 + 0.2 * thrustPower), 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = fg;
       ctx.beginPath();
       ctx.moveTo(-17, fy0);
@@ -951,20 +977,21 @@
       ctx.beginPath(); ctx.arc(0, 0, 66, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
     }
-    ctx.restore();
+    ctx.restore(); // 结束飞船 2× 缩放矩阵（v2.4.5）
 
-    // 高度指示线（着陆区上方小标记）
+    // 高度指示线（着陆区上方小标记）：从放大后的船底（p.y+46）下方 10px 起画，避免线头穿过起落架
     if (game.phase === "FLYING") {
       var tele = p.telemetry(game.terrain);
       ctx.strokeStyle = "rgba(232,238,255,0.22)";
       ctx.setLineDash([6, 8]);
       ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(p.x, p.y + 50); ctx.lineTo(p.x, game.terrain.groundY(p.x)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x, p.y + 56); ctx.lineTo(p.x, game.terrain.groundY(p.x)); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = "rgba(232,238,255,0.8)";
       ctx.font = "600 22px 'PingFang SC','Microsoft YaHei',sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText(Math.round(tele.height) + " px", p.x + 16, p.y + 90);
+      // 高度读数放到喷焰外侧（p.x+40）：2× 飞船的尾焰最长到 p.y+196，原来 +16 会正好压在火焰上
+      ctx.fillText(Math.round(tele.height) + " px", p.x + 40, p.y + 96);
     }
   };
 
@@ -1629,7 +1656,7 @@
       ctx.globalAlpha = 0.55 * k;
       for (var i = 0; i < 12; i++) {
         var sx = (i * 137 + step * 53) % 1080;
-        var sy = p.y - 60 - ((i * 91 + step * 47) % 520);
+        var sy = p.y - (SHIP_TOP_OFF + 8) - ((i * 91 + step * 47) % 520);
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy + 36 + k * 50); ctx.stroke();
       }
       ctx.globalAlpha = 1;
@@ -1942,25 +1969,26 @@
         while (this.thrustAcc > 0.03) {
           this.thrustAcc -= 0.03;
           var thCols = shipTier >= 6 ? ["#bfefff", "#5fd0ff", "#ffffff"] : ["#ffd15c", "#ff8a3a"];
-          this.spawn(sp.x + (Math.random() - 0.5) * 10, sp.y + 36, { color: thCols[Math.floor(Math.random() * thCols.length)], speed: 150, life: 0.5, gravity: 60, angle: Math.PI / 2 + (Math.random() - 0.5) * 0.7, size: 5 });
+          // v2.4.5：喷口/侧推/稳姿粒子跟随 2× 飞船的新位置（喷口底 p.y+40、侧推口 p.x±68 / p.y-36、稳姿环半径 144）
+          this.spawn(sp.x + (Math.random() - 0.5) * 56, sp.y + 40, { color: thCols[Math.floor(Math.random() * thCols.length)], speed: 170, life: 0.5, gravity: 60, angle: Math.PI / 2 + (Math.random() - 0.5) * 0.7, size: 8 });
         }
         if (f.thrusting) {
           var gy = game.terrain.groundY(sp.x);
-          if (gy - sp.y < 260 && Math.random() < 0.5) {
-            this.spawn(sp.x + (Math.random() - 0.5) * 120, gy - 4, { color: "#c9c6bd", speed: 120, life: 0.7, gravity: -10, angle: Math.PI + (Math.random() - 0.5) * 1.4, size: 6 });
+          if (gy - sp.y < 300 && Math.random() < 0.5) {
+            this.spawn(sp.x + (Math.random() - 0.5) * 180, gy - 4, { color: "#c9c6bd", speed: 130, life: 0.7, gravity: -10, angle: Math.PI + (Math.random() - 0.5) * 1.4, size: 8 });
           }
         }
       } else this.thrustAcc = 0;
       if (f.strafeLeft || f.strafeRight) {
         var side = f.strafeLeft ? 1 : -1;
-        this.spawn(sp.x + side * 30, sp.y + 4, { color: "#bfe6ff", speed: 120, life: 0.35, gravity: 0, angle: side > 0 ? 0 : Math.PI, size: 4 });
+        this.spawn(sp.x + side * 68, sp.y - 36, { color: "#bfe6ff", speed: 120, life: 0.35, gravity: 0, angle: side > 0 ? 0 : Math.PI, size: 7 });
       }
       if (f.autoSteady) {
         this.steadyAcc += dt;
         while (this.steadyAcc > 0.08) {
           this.steadyAcc -= 0.08;
           var ang = Math.random() * Math.PI * 2;
-          this.spawn(sp.x + Math.cos(ang) * 72, sp.y + Math.sin(ang) * 72, { color: "#7fd3ff", speed: 30, life: 0.6, gravity: -20, angle: ang + Math.PI, size: 4 });
+          this.spawn(sp.x + Math.cos(ang) * 144, sp.y + Math.sin(ang) * 144, { color: "#7fd3ff", speed: 30, life: 0.6, gravity: -20, angle: ang + Math.PI, size: 6 });
         }
       } else this.steadyAcc = 0;
       // v2.3 陨石拖尾粒子（橙红）

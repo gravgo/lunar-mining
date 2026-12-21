@@ -125,10 +125,12 @@
     this.physics.configure(params);
     var startVxRange = zone.startVxRange != null ? zone.startVxRange : cfg.physics.startVxRange;
     var startVx = (rng() * 2 - 1) * startVxRange;
-    var startX = cfg.physics.startX + (rng() * 2 - 1) * 150;
+    // v2.4.5：飞船视觉放大 2× 后横向半宽 92px，出生横漂 ±150 会让右翼钻到右侧「本局目标」面板（x≥746）底下；
+    // 收窄到 ±100（x∈[440,640]，右翼最远 732）→ 出生时整艘船都在 HUD 空隙里；仍只抽 1 次 rng，随机序列不变
+    var startX = cfg.physics.startX + (rng() * 2 - 1) * 100;
     this.physics.reset({
       x: startX,
-      y: zone.startY != null ? zone.startY : 250,
+      y: zone.startY != null ? zone.startY : 470,
       vx: startVx,
       fuelMax: params.fuelMax
     });

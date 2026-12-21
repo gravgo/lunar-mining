@@ -104,8 +104,10 @@
     // 边界软墙（左右）
     if (this.x < 28) { this.x = 28; if (this.vx < 0) this.vx = 0; }
     if (this.x > this.cfg.world.width - 28) { this.x = this.cfg.world.width - 28; if (this.vx > 0) this.vx = 0; }
-    // 顶部软墙：连续主推时不让飞船飞出画面顶部
-    if (this.y < 180) { this.y = 180; if (this.vy < 0) this.vy = 0; }
+    // 顶部软墙：连续主推时不让飞船飞出画面顶部。
+    // v2.4.5：飞行飞船视觉放大 2× 后船顶到 p.y-172，软墙从 180 提高到 414 → 船顶最高到 y=242，
+    // 始终露在「顶部栏(0..156) + 操控横幅/任务简报条(158..234)」下方，不会被 HUD 盖住。
+    if (this.y < 414) { this.y = 414; if (this.vy < 0) this.vy = 0; }
 
     // 视觉倾斜：平移时轻微侧倾用于反馈，物理姿态始终为 0
     var tiltTarget = (inp.strafe !== 0 && hasFuel) ? inp.strafe * (p.visualTilt != null ? p.visualTilt : 0.09) : 0;
