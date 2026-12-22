@@ -36,7 +36,7 @@
 | 无头逻辑测试 | `npm test`（`node tests/smoke.cjs`，**2377 条断言**） |
 | 桌面界面 / 截图验证 | `npm run shot`（Electron 离屏 1500×1000，**184 项**，输出到 `docs/shots/`） |
 | 手机触屏 + PWA 验证 | `npm run test:mobile`（390×844 离屏窗口，**99 项**，含 SW 离线重载） |
-| 线上地址实测 | `npm run test:online`（打开线上地址，**32 项**：版本 2.4.0、限时表 / 自动矿区 / v2.4.6 着陆区统一 190px + 重力表 130→194 + 陨石 9 档 / v2.4.7 1~9 档飞行精灵就绪 + flightBox 252×322 / v2.4.8 SpaceBg 就绪 station-earth / v2.4.9 双主题 + 弹窗切「深空星海」+ 断网切换 / v3.0.1 AI检测+手动升级双按钮 + 状态行 + 无确认弹窗 + 高度倍率 Lv.2 1.3× / Lv.9 3.4× / 74 条文案 / 9 chip / 出发采矿 168px / 部件弹窗 / 补给站卡 / SW 缓存 `lunar-v2-cache-25` 含 shipImgData.js / 线上 main.js 与本地一致 / 断网重载，重拍 `16_github_pages_online.png`） |
+| 线上地址实测 | `npm run test:online`（打开线上地址，**33 项**：版本 2.4.0、限时表 / 自动矿区 / v2.4.6 着陆区统一 190px + 重力表 130→194 + 陨石 9 档 / v2.4.7 1~9 档飞行精灵就绪 + flightBox 252×322 / v2.4.8 SpaceBg 就绪 station-earth / v2.4.9 双主题 + 弹窗切「深空星海」+ 断网切换 / v3.0.1 AI检测+手动升级双按钮 + 状态行 + 无确认弹窗 + 高度倍率 Lv.2 1.3× / Lv.9 3.4× / 74 条文案 / 9 chip / 出发采矿 168px / 部件弹窗 / 补给站卡 / v3.1 N1 章节目标行「第1章·试飞日」/ SW 缓存 `lunar-v2-cache-25` 含 shipImgData.js / 线上 main.js 与本地一致 / 断网重载，重拍 `16_github_pages_online.png`） |
 | 重新打包 exe | `node tools/pack.cjs dist_v2.4.0`（不传参数默认输出到 `dist/`） |
 | 发布到 GitHub Pages | `pwsh -NoProfile -File tools\deploy_ghpages.ps1`（同步 `app/` + 65 张截图 + README 到 `gravgo/lunar-mining` main；git push 不通时自动走 `tools/deploy_ghpages_api.cjs` REST 兜底） |
 
@@ -131,7 +131,7 @@
 | `node tests/smoke.cjs` | **ALL PASSED · 断言 2377 条 / 2377 通过**（v3.1 N1 章节骨架：五章任务链 / 进度存档迁移 / 目标判定 / 顺序解锁 / 简报评语 / 开关回退；v2.4.11 RASTER_FX 9 档实时光影 / reducedMotion 守卫 / 缓存 -24；v2.4.10 内联 WebP 精灵；v3.0.1 AI 检测 / failLog / 分级加高；v3.0 P0 节流 / 多平台 / 高光；历史断言保留） |
 | `electron tests/shot.cjs` | **184 项通过 / 0 失败**（v2.4.10：1~9 档内联 WebP 精灵就绪 + 逐档不同 + 有效像素 + 脚垫贴地；v3.0.1：AI 检测卡片 + 无记录兜底 + 资源不足只建议 + 预置 3 次「垂直速度过大」→ 对症升 起落架 Lv.1→Lv.6 + 满级点 AI 检测不扣资源 + 失败结算 AI 提示（陨石 / 偏离 / 超时）+ Lv.1~9 真机开局实测 hF / 软墙 / 出生船顶 + 新截图 `03_hangar_ai`、`03b_hangar_ai_detect`、`62_ship_tiers_height`、`63_ship_tier1_height`、`63_ship_tier9_height`；v2.4.9：底栏 4 按钮布局 / 太空背景弹窗两张 9:16 实时预览 + 像素校验 / 点「深空星海」切换 + toast + localStorage / 4.3s A-B 动态对比 / 刷新恢复所选主题 / 58~61 截图；v2.4.8：SpaceBg 就绪 station-earth / 自转 A-B；v2.4.6：统一着陆区 + 重力 130→194 + 陨石 9 档；v2.4.5 2× 飞船与 HUD 避让；v2.4.3 船坞重排 / 双按钮 / 手动升级 6 部件弹窗 / 出发采矿 168px；首航礼 / 分享卡 / 大倒计时 / 五星结算 / 补给站 / 陨石 / 失败维修费 / 存档重载 / 纯玩法模式），控制台 0 报错 |
 | `electron tests/mobile.cjs` | **99 项通过 / 0 失败**（390×844：窄屏布局、AI 双按钮并排「AI检测 / 手动升级」+ 新状态行、性能胶囊在飞船列、出发采矿完整可见、手动升级弹窗、底栏 4 按钮并排触控约 45 CSS px、太空背景弹窗在屏内 + 两卡预览非空 + 点「深空星海」切换、飞行中切换深空星海（`12b_mobile_flying_starfield.png`）、触控尺寸、触屏三键、3★ 结算、8 格统计、排行榜、分享弹窗、刷新存档、v3.1 N1 章节目标行「第1章·试飞日」、cache-25 / ≥24 条离线重载含 shipImgData.js / 离线动态太空背景就绪 / 断网切换深空星海），控制台 0 报错 |
-| `electron tests/online.cjs` | **32 项通过 / 0 失败**（线上 v2.4.0、限时表、自动矿区、v2.4.6 着陆区统一 190px / 重力 130→194 / 陨石 9 档、1~9 档飞行精灵就绪 + flightBox 252×322、v2.4.8 SpaceBg 就绪 station-earth、v2.4.9 双主题 + 弹窗点「深空星海」切换就绪并记住 + 切回默认 + 断网重载后切换成功、v3.0.1「AI检测」标签 + 状态行 + 无确认弹窗 + `detectAndUpgrade` + 飞行高度倍率 Lv.2 1.3× / Lv.9 3.4×、74 条文案、SW `lunar-v2-cache-25` 含 starBg.js / shipImgData.js、手动升级弹窗 / 出发采矿 168px、线上 main.js 与本地一致、断网重载） |
+| `electron tests/online.cjs` | **33 项通过 / 0 失败**（线上 v2.4.0、限时表、自动矿区、v2.4.6 着陆区统一 190px / 重力 130→194 / 陨石 9 档、1~9 档飞行精灵就绪 + flightBox 252×322、v2.4.8 SpaceBg 就绪 station-earth、v2.4.9 双主题 + 弹窗点「深空星海」切换就绪并记住 + 切回默认 + 断网重载后切换成功、v3.0.1「AI检测」标签 + 状态行 + 无确认弹窗 + `detectAndUpgrade` + 飞行高度倍率 Lv.2 1.3× / Lv.9 3.4×、74 条文案、v3.1 N1 章节目标行「第1章·试飞日」、SW `lunar-v2-cache-25` 含 starBg.js / shipImgData.js、手动升级弹窗 / 出发采矿 168px、线上 main.js 与本地一致、断网重载） |
 | exe 启动实测 | `dist_v2.4.0\...\登陆月球.exe` 启动 9 秒未退出、响应正常、标题「登陆月球 · 月面采矿养成」、无 `load-error.log` |
 
 ## 工程结构
@@ -167,7 +167,7 @@
 ├─ tests/smoke.cjs        # 无头逻辑测试（2377 条断言）
 ├─ tests/shot.cjs         # 桌面离屏渲染验证（184 项 + 桌面截图）
 ├─ tests/mobile.cjs       # 手机触屏 + PWA 验证（99 项 + 手机截图）
-├─ tests/online.cjs       # 线上地址实测（32 项 + 16_github_pages_online.png）
+├─ tests/online.cjs       # 线上地址实测（33 项 + 16_github_pages_online.png）
 ├─ tools/pack.cjs         # Windows 打包脚本
 ├─ tools/serve.cjs        # 本地静态服务器（0.0.0.0:8080）
 ├─ tools/sync-config.cjs  # config/game.json → app/src/config.js
