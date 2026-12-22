@@ -511,8 +511,20 @@
     result.rewards = rw;
     // v3.1 N1：章节任务判定与进度推进（开关关闭则不写入）
     result.chapter = this.applyChapterProgress(result);
-    // v3.1 N3：职业倾向加权入账 + 终章结局锁定
-    result.career = this.applyCareerOnResult(result, rw);
+    // v3.1 N4：委托完成固定小奖入账（先记委托奖；职业加权按单局封顶余量叠加）
+    var mbOre = 0, mbLabel = "";
+    if (result.success && result.chapter) {
+      var mb = result.chapter.mission && result.chapter.mission.bonus > 0 ? result.chapter.mission.bonus : 0;
+      mbLabel = (result.chapter.mission && result.chapter.mission.label) || "";
+      if (mb > 0) {
+        rw.missionBonus = mb;
+        rw.ore += mb; rw.totalOre += mb;
+        this.state.ore += mb; this.state.oreMined += mb;
+        mbOre = mb;
+      }
+    }
+    // v3.1 N3：职业倾向加权入账（受单局封顶余量约束）+ 终章结局锁定
+    result.career = this.applyCareerOnResult(result, rw, mbOre);
     this.recordEnding(result, result.chapter);
     this.save();
     return rw;
@@ -638,10 +650,43 @@
       ["meteor", /被陨石击中/], ["timeout", /任务超时/], ["fuel", /燃料|余油/]
     ];
     for (var i = 0; i < map.length; i++) {
-      if (map[i][1].test(join)) return fq[map[i][0]] || "";
+      if (map[i][1].test(join)) return this._pickFromPool(fq[map[i][0]], result, map[i][0]);
     }
     var q = cfg.quips || {};
-    return q.shaky || "";
+    return this._pickFromPool(q.shaky, result, "shaky");
+  };
+
+  // v3.1 N4：主因 code → 可执行改进提示（失败结算一行）
+  Progress.prototype._failHint = function (result) {
+    if (!this.storyEnabled()) return "";
+    var fh = (this.cfg.story && this.cfg.story.failHints) || {};
+    var reasons = (result && result.reasons) || [];
+    var join = reasons.join("、");
+    var map = [
+      ["vy", /垂直速度过大/], ["vx", /水平速度过大/],
+      ["off", /偏离目标平台/], ["crash", /落入陨石坑|撞上地形|地形/],
+      ["meteor", /被陨石击中/], ["timeout", /任务超时/], ["fuel", /燃料|余油/]
+    ];
+    for (var i = 0; i < map.length; i++) {
+      if (map[i][1].test(join)) return fh[map[i][0]] || "";
+    }
+    return "";
+  };
+
+  // v3.1 N4：文案池确定性取条（数组池按 seed/round/order/salt 取一条；字符串/空池回退兜底）
+  Progress.prototype._pickFromPool = function (pool, result, salt) {
+    if (pool == null) return "";
+    var arr = Array.isArray(pool) ? pool : [pool];
+    arr = arr.filter(function (x) { return x != null && x !== ""; });
+    if (!arr.length) return "";
+    if (arr.length === 1) return arr[0];
+    var seed = (result && result.seed) || 0;
+    var round = (result && result.round) || 0;
+    var order = (result && result.chapter && result.chapter.order) || 0;
+    var s = String(salt || "");
+    var off = s.length ? s.charCodeAt(0) : 0;
+    var idx = Math.abs(round * 13 + seed + order * 7 + off) % arr.length;
+    return arr[idx];
   };
 
   // v3.1 N2：成功评语按高光组合拼接（主评语 + 高光追加，固定顺序去重）
@@ -650,10 +695,14 @@
     if (!result.success) return this._failQuip(cfg, result);
     var stars = result.stars || 0;
     var hl = result.highlights || {};
-    var base = stars >= 5 && hl.flawless ? q.perfect : (stars >= 4 ? q.steady : q.shaky);
+    var baseKey = stars >= 5 && hl.flawless ? "perfect" : (stars >= 4 ? "steady" : "shaky");
+    var base = this._pickFromPool(q[baseKey], result, baseKey);
     var tags = (this.cfg.story && this.cfg.story.highlightTags) || {};
     var extra = [];
-    var push = function (key) { if (tags[key] && extra.indexOf(tags[key]) < 0) extra.push(tags[key]); };
+    var push = function (key) {
+      var t = this._pickFromPool(tags[key], result, key);
+      if (t && extra.indexOf(t) < 0) extra.push(t);
+    }.bind(this);
     if (hl.flawless) push("flawless");
     if (hl.fuelSaver) push("fuelSaver");
     if (hl.fast) push("fast");
@@ -700,12 +749,14 @@
     }
 
     var quip = this._composeQuip(cfg, result, goalDone);
+    var mb = this.missionBonusReward(result, missionDone);
+    var hint = this._failHint(result);
     return {
       index: idx, order: cfg.order, id: cfg.id, name: cfg.name, zone: cfg.zone,
       goalDone: goalDone, completed: completed, unlockedNext: unlockedNext,
       stars: st.stars[idx], missions: st.missions[idx],
-      message: quip,
-      mission: { id: mission.id, type: mission.type, name: mission.name, desc: mission.desc, tag: tag, done: missionDone }
+      message: quip, hint: hint,
+      mission: { id: mission.id, type: mission.type, name: mission.name, desc: mission.desc, tag: tag, done: missionDone, bonus: mb.ore, label: mb.label }
     };
   };
   Progress.prototype.chapterProgress = function (index) {
@@ -775,18 +826,23 @@
     return { line: null, ore: 0 };
   };
 
-  // 成功局叠小额倾向加成，写 result.career 上下文
-  Progress.prototype.applyCareerOnResult = function (result, reward) {
+  // 成功局叠小额倾向加成，写 result.career 上下文；career 小奖受单局封顶余量约束
+  Progress.prototype.applyCareerOnResult = function (result, reward, alreadyBonus) {
     if (!this.careerEnabled() || !result.success) return null;
     var mission = result.mission || {};
     var type = mission.type || (result.targetPlatform && result.targetPlatform.kind === "rich" ? "richPlatform" : "stars");
     var b = this.careerBonus(type, result);
-    if (b.ore > 0 && reward) {
-      reward.ore += b.ore;
-      reward.totalOre += b.ore;
+    var mb = this.missionBonusCfg();
+    var cap = mb.maxPerRun != null ? mb.maxPerRun : 2;
+    var room = Math.max(0, cap - (alreadyBonus || 0));
+    var applied = Math.min(b.ore, room);
+    if (applied > 0 && reward) {
+      reward.ore += applied;
+      reward.totalOre += applied;
+      if (reward.missionBonus == null) reward.missionBonus = 0;
     }
     var label = this.careerLabel();
-    return { label: label.name, line: label.line, bonus: b.ore, bonusLine: b.line };
+    return { label: label.name, line: label.line, bonus: applied, bonusLine: b.line };
   };
 
   // 终章通关时锁首通结局（不被后续局覆盖）
@@ -825,11 +881,30 @@
     return { label: label.name, line: label.line, hybrid: label.hybrid, lean: lean, ending: ending };
   };
 
+  // ================= v3.1 N4 委托完成固定小奖 =================
+
+  Progress.prototype.missionBonusCfg = function () {
+    var mb = (this.cfg.story && this.cfg.story.missionBonus) || {};
+    return {
+      enabled: mb.enabled !== false,
+      ore: mb.ore != null ? mb.ore : 2,
+      maxPerRun: mb.maxPerRun != null ? mb.maxPerRun : 2,
+      label: mb.label || "委托完成"
+    };
+  };
+
+  // 委托完成小奖：仅成功且 missionDone；返回额度（受单局封顶约束）
+  Progress.prototype.missionBonusReward = function (result, missionDone) {
+    var cfg = this.missionBonusCfg();
+    if (!cfg.enabled || !this.storyEnabled() || !result.success || !missionDone) return { ore: 0, label: cfg.label };
+    return { ore: cfg.ore, label: cfg.label };
+  };
+
   // ================= v2.4 月面补给站（原创分享玩法） =================
   Progress.prototype.supplyCfg = function () {
     return this.cfg.supply || {
-      oreMin: 2, oreMax: 8, orePerLevel: 1, couponChance: 0.2, couponPerLevel: 0.02,
-      partChance: 0.1, partPerLevel: 0.02, badgeChance: 0.18, badgePerLevel: 0.015, badgeDupOre: 3,
+      oreMin: 1, oreMax: 4, orePerLevel: 0, couponChance: 0.12, couponPerLevel: 0.01,
+      partChance: 0.06, partPerLevel: 0.01, badgeChance: 0.15, badgePerLevel: 0.01, badgeDupOre: 2,
       levels: [{ level: 1, name: "临时补给点", miles: 0 }, { level: 2, name: "轨道补给站", miles: 5 }, { level: 3, name: "月面货运站", miles: 15 }, { level: 4, name: "星际中转港", miles: 30 }, { level: 5, name: "月神补给基地", miles: 60 }],
       gift: { ore: 50, parts: 2, coupons: 1 },
       themes: [{ name: "月球地标", badges: ["静海", "澄海", "风暴洋", "雨海", "南极", "月桂树", "玉兔号", "环形山", "地球升起"] }]
@@ -870,12 +945,13 @@
     s.opened = (s.opened || 0) + 1;
     var after = this.supplyLevelInfo();
     var lvl = after.level;
-    // 矿石：oreMin..oreMax + (lvl-1)*orePerLevel
-    var lo = sc.oreMin, hi = sc.oreMax + (lvl - 1) * (sc.orePerLevel || 1);
+    // 矿石：oreMin..oreMax + (lvl-1)*orePerLevel（N4 起等级不再叠矿石区间）
+    var lo = sc.oreMin, hi = sc.oreMax + (lvl - 1) * (sc.orePerLevel || 0);
     var ore = lo + Math.floor(rng() * (hi - lo + 1));
-    var coupon = rng() < ((sc.couponChance || 0) + (lvl - 1) * (sc.couponPerLevel || 0));
-    var part = rng() < ((sc.partChance || 0) + (lvl - 1) * (sc.partPerLevel || 0));
-    var badgeHit = rng() < ((sc.badgeChance || 0) + (lvl - 1) * (sc.badgePerLevel || 0));
+    var clamp01 = function (v) { return Math.max(0, Math.min(0.5, v)); };
+    var coupon = rng() < clamp01((sc.couponChance || 0) + (lvl - 1) * (sc.couponPerLevel || 0));
+    var part = rng() < clamp01((sc.partChance || 0) + (lvl - 1) * (sc.partPerLevel || 0));
+    var badgeHit = rng() < clamp01((sc.badgeChance || 0) + (lvl - 1) * (sc.badgePerLevel || 0));
     var badge = null, gift = false, giftInfo = null;
     if (badgeHit) {
       var info = this.supplyTheme(), badges = info.theme.badges || [];

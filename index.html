@@ -100,8 +100,8 @@
                   <div class="supply-next" id="supply-next"></div>
                   <div class="supply-badges" id="supply-badges"></div>
                   <div class="supply-stats" id="supply-stats"></div>
-                  <button id="btn-supply-share" class="btn big primary supply-share-btn" type="button">📤 呼叫补给并分享</button>
-                  <div class="supply-note">分享成功即送达 1 箱补给舱 · 不限次数 · 不计入排行榜分数</div>
+                  <button id="btn-supply-share" class="btn big primary supply-share-btn" type="button">📤 请老主顾留箱并分享</button>
+                  <div class="supply-note">跑够航线，老主顾留一箱人情补给 · 不限次数 · 不计分</div>
                 </div>
               </div>
 
@@ -235,7 +235,7 @@
                     <button id="btn-share-system" class="btn big primary" type="button">📤 一键分享到微信 / 朋友圈 / QQ</button>
                     <button id="btn-share-save" class="btn big" type="button">💾 保存图片</button>
                   </div>
-                  <div class="share-reward-tip">分享成功后，补给舱会送到你的月面补给站 🚚</div>
+                  <div class="share-reward-tip">分享成功后，老主顾会捎来一箱人情补给 🚚</div>
                 </div>
               </div>
             </div>
@@ -245,7 +245,7 @@
           <div id="modal-supply" class="modal hidden">
             <div class="supply-modal">
               <div class="supply-modal-head">
-                <div class="supply-modal-title" id="supply-modal-title">🚚 补给舱投送中…</div>
+                <div class="supply-modal-title" id="supply-modal-title">🚚 货运站捎来补给…</div>
                 <button id="btn-supply-skip" class="modal-close" type="button">跳过 ›</button>
               </div>
               <canvas id="supply-canvas" class="supply-canvas" width="1080" height="1180"></canvas>
@@ -253,7 +253,7 @@
                 <div class="supply-tip" id="supply-tip">货运无人机正拖着尾焰飞来…</div>
                 <div class="supply-rewards hidden" id="supply-rewards"></div>
                 <div class="supply-modal-actions hidden" id="supply-open-actions">
-                  <button id="btn-supply-again" class="btn big primary" type="button">📤 再来一箱</button>
+                  <button id="btn-supply-again" class="btn big primary" type="button">📤 再捎一箱</button>
                   <button id="btn-supply-close" class="btn big" type="button">收下奖励</button>
                 </div>
               </div>
@@ -390,7 +390,7 @@
           · v3.0.1 AI 检测助手 &amp; 分级加高飞船：①「AI升级」自动开关改为「AI检测」——记录最近 12 次失败原因，点「AI检测」即诊断失误主因并对症加强对应部件：垂直速度过大→起落架、水平速度过大→稳定器、偏离着陆区 / 撞上地形 / 被陨石击中→侧推喷口、任务超时→引擎；暂无失误记录时按性价比兜底；资源不足只给建议不扣资源；失败结算卡也会给出「AI 检测：主因 → 建议加强部件」。② 飞行 / 着陆中的飞船从 Lv.2 起每升 1 级加高 30%（Lv.1 为 1.0×，Lv.9 为 3.4×），以脚垫为锚点向上拉高、宽度与着陆判定不变；顶部软墙与出生高度随等级同步抬高，船顶始终留在 HUD 下方；护盾 / 稳姿环 / 火焰 / 喷口 / 动效随船身自适应。<br/>
           · v2.4 外观与首航礼：每次升档弹全屏「新舰首航礼」（飞船占屏约 70%、性能对比条、分享新舰），同档只自动弹一次；Lv.5 起可自定义舰名（1–8 字，随机起名）。<br/>
           · v2.4 五星评价：5★ 垂速≤28 / 横速≤18 / 偏差≤20% 半宽 / 余油≥15L →「月神级完美着陆」；4★ 40/26/35% 且余油≥12L；3★ 55/36/52%；2★ 72/48/70%；1★ 成功即可；奖励倍率 1.0/1.2/1.45/1.75/2.2，4★ +1 零件、5★ +2 零件。<br/>
-          · v2.4 分享与月面补给站：分享卡本地 Canvas 生成（3:4 / 9:16，四种模板），支持系统分享的手机一键微信/朋友圈/QQ；微信/抖音/微博/QQ 内置或电脑则保存图片 + 复制文案（预设 70+ 条，接口预留 AI）。分享成功送达 1 箱补给舱（不限次数、不计分）：矿石 2–8+补给站等级、20% 免修券、10% 零件、18% 纪念章（9 枚图鉴，重复折 3 矿石，集齐 9 枚领月神礼包并切下一主题）；里程 5/15/30/60 升 Lv.2–5。
+          · v2.4 分享与月面补给站：分享卡本地 Canvas 生成（3:4 / 9:16，四种模板），支持系统分享的手机一键微信/朋友圈/QQ；微信/抖音/微博/QQ 内置或电脑则保存图片 + 复制文案（预设 70+ 条，接口预留 AI）。分享成功捎来一箱人情补给（不限次数、不计分）：矿石 1–4、12% 免修券、6% 零件、15% 纪念章（9 枚图鉴，重复折 2 矿石，集齐 9 枚领月神礼包并切下一主题）；里程 5/15/30/60 升 Lv.2–5。
         </div>
       </section>
 

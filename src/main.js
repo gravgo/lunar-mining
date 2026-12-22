@@ -1294,8 +1294,8 @@
     if (!st.shareStats) st.shareStats = { shares: 0, boxes: 0 };
     st.shareStats.shares = (st.shareStats.shares || 0) + 1;
     progress.save();
-    toast("分享成功，补给舱已送达！点击开启", "good");
-    log("分享成功（" + (via || "share") + "）：补给舱已送达月面补给站");
+    toast("分享成功，老主顾捎来补给箱！点击开启", "good");
+    log("分享成功（" + (via || "share") + "）：人情补给箱已送到月面补给站");
     openSupplyFlow();
     return true;
   }
@@ -1315,7 +1315,10 @@
     var ss = progress.state.shareStats || {};
     if ($("supply-lv")) $("supply-lv").textContent = "Lv." + lv.level;
     if ($("supply-name")) $("supply-name").textContent = lv.name;
-    if ($("supply-sub")) $("supply-sub").textContent = "星际里程 " + (s.miles || 0) + " · 已开 " + (s.opened || 0) + " 箱 · 纪念章 " + bp.got + "/" + bp.total + "（" + bp.themeName + "）";
+    var copy = sc.copy || {};
+    if ($("supply-sub")) $("supply-sub").textContent = (copy.sub || "航线 {miles} 趟 · 老主顾补给 {opened} 箱 · 纪念章 {got}/{total}")
+      .replace("{miles}", s.miles || 0).replace("{opened}", s.opened || 0)
+      .replace("{got}", bp.got).replace("{total}", bp.total);
     var panel = $("supply-panel"), tog = $("btn-supply-toggle");
     if (panel) panel.classList.toggle("hidden", !ui.supplyOpen);
     if (tog) tog.textContent = ui.supplyOpen ? "收起 ▴" : "展开 ▾";
@@ -1328,9 +1331,9 @@
         for (var i = 0; i < levels.length; i++) if (lv.miles >= levels[i].miles) curMiles = levels[i].miles;
         var span = Math.max(1, lv.next.miles - curMiles);
         var pct = Math.max(4, Math.min(100, Math.round((lv.miles - curMiles) / span * 100)));
-        nextEl.innerHTML = "距下一级 <b>Lv." + lv.next.level + " " + esc(lv.next.name) + "</b> 还差 <b>" + (lv.next.miles - lv.miles) + "</b> 里程（分享 1 次 = 1 里程）<div class=\"sup-bar\"><i style=\"width:" + pct + '%"></i></div>';
+        nextEl.innerHTML = "距下一级 <b>Lv." + lv.next.level + " " + esc(lv.next.name) + "</b> 还差 <b>" + (lv.next.miles - lv.miles) + "</b> 航线（分享 1 次 = 1 趟）<div class=\"sup-bar\"><i style=\"width:" + pct + '%"></i></div>';
       } else {
-        nextEl.innerHTML = "已达最高补给站等级 <b>Lv.5 月神补给基地</b> · 分享继续积里程与纪念章";
+        nextEl.innerHTML = "已达最高补给站等级 <b>Lv.5 月神补给基地</b> · 继续跑航线集纪念章";
       }
     }
     var badgesEl = $("supply-badges");
@@ -1344,7 +1347,9 @@
     }
     var statsEl = $("supply-stats");
     if (statsEl) {
-      statsEl.textContent = "累计分享 " + (ss.shares || 0) + " 次 · 累计获得矿石 " + (s.totalOre || 0) + " · 已开箱 " + (s.opened || 0) + " · 免修券 " + (s.coupons || 0) + " 张 · 集齐礼包 " + (s.gifts || 0) + " 次 · 当前主题「" + bp.themeName + "」";
+      statsEl.textContent = (copy.stats || "航线 {miles} 趟 · 人情补给累计 {ore} 矿 · 留箱 {opened} 次 · 免修券 {coupons} 张 · 集齐礼包 {gifts} 次 · 当前主题「{theme}」")
+        .replace("{miles}", s.miles || 0).replace("{ore}", s.totalOre || 0).replace("{opened}", s.opened || 0)
+        .replace("{coupons}", s.coupons || 0).replace("{gifts}", s.gifts || 0).replace("{theme}", bp.themeName);
     }
   }
 
@@ -1354,7 +1359,7 @@
     if (!m) return;
     m.classList.remove("hidden");
     ui.supply = { stage: "fly", t: 0, openT: 0, opened: false, sparks: [], dust: [], result: null, frameAcc: 0 };
-    if ($("supply-modal-title")) $("supply-modal-title").textContent = "🚚 补给舱投送中…";
+    if ($("supply-modal-title")) $("supply-modal-title").textContent = (cfg.supply && cfg.supply.copy && cfg.supply.copy.flyTitle) || "🚚 货运站捎来补给…";
     if ($("supply-tip")) $("supply-tip").textContent = "货运无人机正拖着尾焰飞来…";
     var skip = $("btn-supply-skip");
     if (skip) { skip.style.display = ""; skip.textContent = "跳过 ›"; }
@@ -1399,8 +1404,8 @@
     su.result = res;
     spawnGoldSparks(su, 46);
     sound.supplyOpen();
-    if ($("supply-modal-title")) $("supply-modal-title").textContent = "🎉 补给舱开启！";
-    if ($("supply-tip")) $("supply-tip").textContent = "奖励入账：";
+    if ($("supply-modal-title")) $("supply-modal-title").textContent = (cfg.supply && cfg.supply.copy && cfg.supply.copy.openTitle) || "🎉 补给箱开启！";
+    if ($("supply-tip")) $("supply-tip").textContent = (cfg.supply && cfg.supply.copy && cfg.supply.copy.readyTip) || "奖励入账：";
     var skip = $("btn-supply-skip"); if (skip) { skip.style.display = ""; skip.textContent = "✕ 关闭"; }
     var lines = [];
     lines.push({ ico: "◆", cls: "", html: "矿石 +" + res.ore });
@@ -1434,7 +1439,7 @@
     setTimeout(function () {
       if (ui.supply !== su) return;
       if ($("supply-open-actions")) $("supply-open-actions").classList.remove("hidden");
-      if ($("supply-tip")) $("supply-tip").textContent = "奖励已入账 · 分享不限次数，可继续呼叫补给";
+      if ($("supply-tip")) $("supply-tip").textContent = "奖励已入账 · 分享不限次数，可继续留箱";
       fillResBar("hangar"); renderSupplyCard();
     }, totalDelay);
   }
@@ -1755,8 +1760,12 @@
           var mTag = ch.mission.done ? "✅ 任务完成" : "◻ 任务未完成";
           html += '<span class="ch-mission">' + esc(ch.mission.name) + " · " + esc(mTag) + "</span>";
           if (ch.mission.tag) html += '<span class="ch-tag">' + esc(ch.mission.tag) + "</span>";
+          // v3.1 N4：委托完成固定小奖（成功且完成）
+          if (ch.mission.done && ch.mission.bonus > 0) html += '<span class="ch-mission-bonus">✓ ' + esc(ch.mission.label || "委托完成") + " · 矿石 +" + ch.mission.bonus + "</span>";
         }
         if (ch.message) html += '<span class="ch-quip">「' + esc(ch.message) + "」</span>";
+        // v3.1 N4：失败可执行改进提示（按主因，无匹配不显示）
+        if (ch.hint) html += '<span class="ch-hint">💡 ' + esc(ch.hint) + "</span>";
         if (ch.unlockedNext) html += '<span class="ch-next">→ 下一章已解锁</span>';
         else if (ch.completed) html += '<span class="ch-next">本章已完成</span>';
         // v3.1 N3：终章结局分支（首通锁定，回看不改写）
@@ -2207,7 +2216,7 @@
     ui.supplyOpen = !ui.supplyOpen; sound.ensure(); sound.blip(); renderSupplyCard();
   });
   if ($("btn-supply-share")) $("btn-supply-share").addEventListener("click", function () {
-    openShare({ template: "base", title: "📤 呼叫补给并分享" });
+    openShare({ template: "base", title: "📤 请老主顾留箱并分享" });
   });
   if ($("supply-canvas")) $("supply-canvas").addEventListener("click", function () {
     var su = ui.supply; if (!su) return;
@@ -2223,7 +2232,7 @@
   if ($("btn-supply-close")) $("btn-supply-close").addEventListener("click", function () { sound.blip(); closeSupplyModal(); });
   if ($("btn-supply-again")) $("btn-supply-again").addEventListener("click", function () {
     sound.blip(); closeSupplyModal();
-    openShare({ template: "base", title: "📤 呼叫补给并分享" });
+    openShare({ template: "base", title: "📤 请老主顾留箱并分享" });
   });
 
   // 改名弹窗
