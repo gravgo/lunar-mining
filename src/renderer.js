@@ -867,6 +867,27 @@
   var SHIP_SPRITE_RASTER = 2.5; // 光栅倍率：252×322 → 630×805，DPR 2 下仍清晰
   var SHIP_FLIGHT_FALLBACK_BOX = { x: -16, y: -12, w: 252, h: 322, anchorX: 110, anchorY: 279 };
 
+  // v2.4.11：内联 WebP 精灵的实时动态光影配置（viewBox 252×322 坐标，中心 x=110，锚点 y=279）
+  // halo 呼吸光晕 / beacons 翼尖·天线信标（vx,vy,相位,颜色）/ core 聚变核心脉动 / engines 喷口辉光点 / ring 月环流光
+  var RASTER_FX = [
+    { halo: { x: 110, y: 128, rx: 84, ry: 116, color: "#ffd45c" }, beacons: [[110, 14, 0, "#ff5f5f"], [34, 182, 1.2, "#ffd45c"], [186, 182, 2.1, "#ffd45c"]], core: null, engines: [[110, 238]] },
+    { halo: { x: 110, y: 132, rx: 76, ry: 118, color: "#5ff3ff" }, beacons: [[110, 18, 0, "#ff5f5f"], [70, 150, 1.1, "#5ff3ff"], [150, 150, 2.0, "#5ff3ff"]], core: null, engines: [[110, 240]] },
+    { halo: { x: 110, y: 128, rx: 96, ry: 110, color: "#8fd3ff" }, beacons: [[24, 150, 0, "#8fd3ff"], [196, 150, 1.6, "#8fd3ff"], [110, 16, 0.8, "#ff5f5f"]], core: null, engines: [[92, 226], [128, 226]] },
+    { halo: { x: 110, y: 132, rx: 100, ry: 110, color: "#5ad0ff" }, beacons: [[26, 150, 0, "#ffd84a"], [194, 150, 1.5, "#ffd84a"], [110, 20, 0.7, "#ff5f5f"]], core: null, engines: [[92, 228], [128, 228]] },
+    { halo: { x: 110, y: 132, rx: 92, ry: 110, color: "#6b9bff" }, beacons: [[34, 150, 0, "#ff5f5f"], [186, 150, 1.4, "#ffd15c"], [110, 16, 0.6, "#8fd3ff"]], core: null, engines: [[94, 224], [126, 224]] },
+    { halo: { x: 110, y: 130, rx: 100, ry: 114, color: "#5ff3ff" }, beacons: [[30, 140, 0, "#5ff3ff"], [190, 140, 1.5, "#5ff3ff"], [110, 24, 0.7, "#ff5f5f"]], core: null, engines: [[94, 226], [126, 226]] },
+    { halo: { x: 110, y: 136, rx: 96, ry: 114, color: "#5ad0ff" }, core: { x: 110, y: 128, r: 26, color: "#7fd3ff" }, beacons: [[22, 170, 0, "#ffd84a"], [198, 170, 1.5, "#ffd84a"]], engines: [[92, 228], [128, 228]] },
+    { halo: { x: 110, y: 130, rx: 96, ry: 110, color: "#9fe6ff" }, core: { x: 110, y: 120, r: 24, color: "#5ff3ff" }, beacons: [[26, 160, 0, "#9fe6ff"], [194, 160, 1.5, "#9fe6ff"]], engines: [[96, 224], [124, 224]] },
+    { halo: { x: 110, y: 116, rx: 104, ry: 122, color: "#ffe9a0" }, ring: true, beacons: [[16, 60, 0.3, "#fff6d6"], [196, 52, 1.4, "#fff6d6"], [26, 150, 2.2, "#9fe6ff"], [186, 146, 0.9, "#ffe27a"], [44, 26, 1.8, "#ffffff"], [172, 24, 2.6, "#9fe6ff"]], core: null, engines: [[92, 210], [128, 210]] }
+  ];
+  function hexRgb(hex) {
+    var h = String(hex || "#ffffff").replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function rgba(hex, a) { var c = hexRgb(hex); return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (+a).toFixed(3) + ")"; }
+
   function shipSpriteBox() {
     var SA = root.Lunar && root.Lunar.ShipArt;
     return (SA && SA.flightBox) || SHIP_FLIGHT_FALLBACK_BOX;
@@ -925,13 +946,93 @@
     for (var t = 1; t <= 9; t++) this._shipSprite(t);
   };
 
-  // 飞行中实时叠加的动效（与船坞 SVG 里的 SMIL 动画一一对应：警示灯 / LED 灯带 / 底盘灯 / 翼尖粒子 / 雷达扫描 / 星尘 / 月环流光）
-  Renderer.prototype._drawShipLiveFx = function (ctx, tier, t, g) {
+  // 内联 WebP 精灵的实时动态光影：呼吸光晕 / 信标闪烁 / 核心脉动 / 月环流光 / 喷口辉光（纯叠加层，不改物理判定）
+  Renderer.prototype._drawRasterFx = function (ctx, tier, t, g, power) {
     var tt = this.reducedMotion ? 0 : t;
     var S = g.S, lx = g.lx, ly = g.ly;
-    // PNG 内联级：旧 SVG 坐标动效（警示灯/灯带/粒子/雷达/星尘）暂不标定，先不叠加，避免错位
+    var cfg = RASTER_FX[Math.max(1, Math.min(9, Math.floor(Number(tier) || 1))) - 1];
+    if (!cfg) return;
+    var breathe = this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(tt * 2.2);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    // 1. 机身呼吸光晕（椭圆柔辉，罩在精灵外缘，不遮主体）
+    var h = cfg.halo, hx = lx(h.x), hy = ly(h.y);
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.scale((h.rx * S) / (h.ry * S), 1);
+    var hg = ctx.createRadialGradient(0, 0, 8 * S, 0, 0, h.ry * S);
+    var hA = 0.10 + 0.08 * breathe;
+    hg.addColorStop(0, rgba(h.color, hA));
+    hg.addColorStop(1, rgba(h.color, 0));
+    ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.arc(0, 0, h.ry * S, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // 2. 翼尖 / 天线信标闪烁（相位错开，左红右白或同色柔光点）
+    var bl = cfg.beacons || [];
+    for (var bi = 0; bi < bl.length; bi++) {
+      var bp = bl[bi], bx = lx(bp[0]), by = ly(bp[1]);
+      var ba = this.reducedMotion ? 0.8 : 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(tt * 4.2 + bp[2] * 2.2));
+      var bg = ctx.createRadialGradient(bx, by, 0.5 * S, bx, by, 7 * S);
+      bg.addColorStop(0, rgba(bp[3], 0.9 * ba));
+      bg.addColorStop(1, rgba(bp[3], 0));
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.arc(bx, by, 7 * S, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = rgba("#ffffff", Math.min(1, ba + 0.1));
+      ctx.beginPath(); ctx.arc(bx, by, 1.8 * S, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 3. 高阶聚变核心脉动（t7 / t8）
+    if (cfg.core) {
+      var c = cfg.core, cx = lx(c.x), cy = ly(c.y);
+      var cp = this.reducedMotion ? 0.6 : 0.5 + 0.5 * Math.sin(tt * 3.1);
+      var cg = ctx.createRadialGradient(cx, cy, 1 * S, cx, cy, c.r * S);
+      cg.addColorStop(0, rgba("#ffffff", 0.55 + 0.3 * cp));
+      cg.addColorStop(0.4, rgba(c.color, 0.4 + 0.25 * cp));
+      cg.addColorStop(1, rgba(c.color, 0));
+      ctx.fillStyle = cg;
+      ctx.beginPath(); ctx.arc(cx, cy, c.r * S, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 4. t9 金月环流光弧段（缓慢旋转）
+    if (cfg.ring) {
+      ctx.save();
+      ctx.translate(lx(110), ly(108));
+      ctx.rotate((-18 * Math.PI) / 180);
+      var ra0 = this.reducedMotion ? 0 : tt * 1.1;
+      ctx.strokeStyle = rgba("#fffbe0", 0.85);
+      ctx.lineWidth = 3 * S;
+      ctx.lineCap = "round";
+      ctx.beginPath(); ctx.ellipse(0, 0, 88 * S, 26 * S, 0, ra0, ra0 + 0.72); ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. 推进时喷口辉光脉动（火焰已烘焙在贴图内，这里只叠一圈随推力强弱的辉光）
+    if (power > 0) {
+      var en = cfg.engines || [];
+      var eg = Math.min(1, power);
+      for (var ei = 0; ei < en.length; ei++) {
+        var ex = lx(en[ei][0]), ey = ly(en[ei][1]);
+        var pulse = this.reducedMotion ? 0.6 : 0.5 + 0.5 * Math.sin(tt * 18);
+        var eg2 = ctx.createRadialGradient(ex, ey, 1 * S, ex, ey, 15 * S);
+        eg2.addColorStop(0, rgba("#ffffff", 0.5 * eg * (0.7 + 0.3 * pulse)));
+        eg2.addColorStop(0.5, rgba(cfg.halo.color, 0.32 * eg));
+        eg2.addColorStop(1, rgba(cfg.halo.color, 0));
+        ctx.fillStyle = eg2;
+        ctx.beginPath(); ctx.arc(ex, ey, 15 * S, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  };
+
+  // 飞行中实时叠加的动效（与船坞 SVG 里的 SMIL 动画一一对应：警示灯 / LED 灯带 / 底盘灯 / 翼尖粒子 / 雷达扫描 / 星尘 / 月环流光）
+  Renderer.prototype._drawShipLiveFx = function (ctx, tier, t, g, power) {
+    var tt = this.reducedMotion ? 0 : t;
+    var S = g.S, lx = g.lx, ly = g.ly;
+    // 内联 WebP 级：走专门标定的 raster 实时光影（呼吸光晕 / 信标 / 核心 / 月环 / 喷口辉光）
     var SAf = root.Lunar && root.Lunar.ShipArt;
-    if (SAf && SAf.isRasterTier && SAf.isRasterTier(tier)) { ctx.save(); ctx.restore(); return; }
+    if (SAf && SAf.isRasterTier && SAf.isRasterTier(tier)) { this._drawRasterFx(ctx, tier, t, g, power); return; }
     ctx.save();
     // Lv.5+ 警示灯闪烁（机腹左红右黄）
     if (tier >= 5) {
@@ -1205,7 +1306,7 @@
 
     if (useSprite) {
       ctx.drawImage(sp.canvas, sg.dx, sg.dy, sg.dw, sg.dh);
-      this._drawShipLiveFx(ctx, tier, t, sg);
+      this._drawShipLiveFx(ctx, tier, t, sg, thrustPower);
       // 供测试 / 自检读取：本次绘制的皮肤模式、档位与高度倍率（hF：1× 本地几何在 2× 基础上再纵向 ×hF）
       this._shipDrawInfo = { tier: tier, mode: "sprite", dx: sg.dx, dy: sg.dy, dw: sg.dw, dh: sg.dh, w: sp.canvas.width, h: sp.canvas.height, hF: hF, topOff: topOff, anchorY: anchorY, scale: SHIP_SCALE };
     } else {
