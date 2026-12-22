@@ -1135,12 +1135,63 @@
     ctx.restore();
   };
 
+  // 内联精灵级实时尾焰：焰长 / 焰宽随等级递增，分档配色，贴合 RASTER_FX 标定的喷口位置
+  Renderer.prototype._drawRasterThrust = function (ctx, tier, power, t, g) {
+    if (power <= 0 || !g) return;
+    var tt = this.reducedMotion ? 0 : t;
+    var S = g.S, lx = g.lx, ly = g.ly;
+    var tv = Math.max(1, Math.min(9, Math.floor(Number(tier) || 1)));
+    var cfg = RASTER_FX[tv - 1];
+    var engines = (cfg && cfg.engines) || [[110, 236]];
+    // 等级越高焰越长越宽：viewBox 单位 Lv.1 焰长 31 → Lv.9 71，半宽 5.2 → 10.8，再乘 S 转本地像素
+    var lenBase = (26 + tv * 5) * S;
+    var halfW = (4.5 + tv * 0.7) * S;
+    var flick = this.reducedMotion ? 0.1 : 0.5 * Math.sin(tt * 46) + Math.random() * 0.5;
+    var len = lenBase * (0.85 + 0.15 * flick) * Math.min(1, power);
+    // 分档焰色：1 暖橙金 / 2-3 金橙 / 4-5 蓝 / 6-8 青蓝 / 9 金白蓝
+    var stops;
+    if (tv >= 9) stops = ["rgba(255,255,255,0.96)", "rgba(255,243,168,0.92)", "rgba(159,230,255,0.72)", "rgba(63,123,255,0)"];
+    else if (tv >= 6) stops = ["rgba(255,255,255,0.96)", "rgba(191,239,255,0.92)", "rgba(63,168,255,0.62)", "rgba(42,107,255,0)"];
+    else if (tv >= 4) stops = ["rgba(255,255,255,0.96)", "rgba(159,228,255,0.90)", "rgba(63,168,255,0.60)", "rgba(31,107,255,0)"];
+    else if (tv === 3) stops = ["rgba(255,255,255,0.96)", "rgba(255,233,138,0.92)", "rgba(255,154,46,0.60)", "rgba(255,120,24,0)"];
+    else stops = ["rgba(255,255,255,0.96)", "rgba(255,213,92,0.92)", "rgba(255,130,30,0.60)", "rgba(255,110,20,0)"];
+    ctx.save();
+    for (var ei = 0; ei < engines.length; ei++) {
+      var ex = lx(engines[ei][0]), ey = ly(engines[ei][1]);
+      var elen = len * (ei === 0 ? 1 : 0.94 + Math.random() * 0.1);
+      var fg = ctx.createLinearGradient(ex, ey, ex, ey + elen);
+      fg.addColorStop(0, stops[0]); fg.addColorStop(0.26, stops[1]); fg.addColorStop(0.6, stops[2]); fg.addColorStop(1, stops[3]);
+      // 外层柔焰
+      ctx.fillStyle = tv >= 9 ? "rgba(255,233,138,0.24)" : "rgba(120,205,255,0.26)";
+      ctx.beginPath();
+      ctx.moveTo(ex - halfW * 1.6, ey);
+      ctx.quadraticCurveTo(ex - halfW * 0.9, ey + elen * 0.75, ex, ey + elen * 1.18);
+      ctx.quadraticCurveTo(ex + halfW * 0.9, ey + elen * 0.75, ex + halfW * 1.6, ey);
+      ctx.closePath(); ctx.fill();
+      // 内焰
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.moveTo(ex - halfW, ey);
+      ctx.quadraticCurveTo(ex - halfW * 0.55, ey + elen * 0.6, ex, ey + elen);
+      ctx.quadraticCurveTo(ex + halfW * 0.55, ey + elen * 0.6, ex + halfW, ey);
+      ctx.closePath(); ctx.fill();
+      // 白芯
+      ctx.fillStyle = "rgba(255,255,255,0.86)";
+      ctx.beginPath();
+      ctx.moveTo(ex - halfW * 0.42, ey);
+      ctx.quadraticCurveTo(ex - halfW * 0.18, ey + elen * 0.35, ex, ey + elen * 0.6);
+      ctx.quadraticCurveTo(ex + halfW * 0.18, ey + elen * 0.35, ex + halfW * 0.42, ey);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  };
+
   // 推进火焰（v2.4.7：按船坞 flameGradient 分档配色 + 贴合精灵喷口位置；Lv.4+ 双喷口）
   Renderer.prototype._drawShipThrust = function (ctx, tier, thrustPower, t, g) {
     if (thrustPower <= 0) return;
-    // PNG 内联级：焰效已烘焙在图内，不再叠加 Canvas 喷焰
+    // 内联精灵级：走分级实时尾焰（焰长 / 焰宽随等级递增）
     var SAt = root.Lunar && root.Lunar.ShipArt;
-    if (SAt && SAt.isRasterTier && SAt.isRasterTier(tier)) return;
+    if (SAt && SAt.isRasterTier && SAt.isRasterTier(tier)) { this._drawRasterThrust(ctx, tier, thrustPower, t, g); return; }
     var baseY = g ? g.ly(236) : 42;
     var cxList = g ? (tier >= 4 ? [g.lx(95), g.lx(125)] : [0]) : [0];
     var halfW = g ? (tier >= 4 ? 5.6 : 12) : 17;
