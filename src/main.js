@@ -24,7 +24,7 @@
     aiLastReport: null, aiRunning: false, // v3.0.1：AI 检测（不再有自动升级开关；aiLastReport 存最近一次「AI检测」结果）
     pendingCeremony: false, lastCeremony: null, seenTier: 1, ceremonyActive: false, ceremonyTimers: [],
     supplyOpen: false, supply: null, confetti: null, share: null,
-    lastTickSec: 999, fuelWarned: false
+    lastTickSec: 999, fuelWarned: false, dailyMode: false
   };
 
   // ---------- 本地偏好 ----------
@@ -695,6 +695,7 @@
     // v2.4.6：着陆区统一 190px，难度看两行——本档重力（随等级递增）与限时；目标行同时给出本档重力
     zl.textContent = "当前目标：Lv." + tier + " " + (z.name || "") + " · 重力 " + progress.gravityForTier(tier) + " px/s² · 限时 " + progress.timeLimit() + "s";
     updateChapterLine();
+    updateDailyCard();
   }
 
   // v3.1 N1/N2：船坞章节目标行（章节名 + 委托人诉求 + 委托 + 词条 + 风险）
@@ -716,8 +717,32 @@
     el.innerHTML = html;
   }
 
+  // v3.1 P7：每日挑战卡（船坞当前目标区下方）
+  function updateDailyCard() {
+    var card = $("daily-card");
+    if (!card) return;
+    var dc = progress.dailyCfg();
+    if (!dc.enabled) { card.classList.add("hidden"); card.innerHTML = ""; return; }
+    var d = progress.dailyChallenge();
+    var copy = dc.copy || {};
+    var zone = (cfg.zones && cfg.zones[d.zoneId]) || {};
+    var platLabel = { main: "标准台", rich: "高产台", buffer: "缓冲台" }[d.platform] || "标准台";
+    var goal = (copy.goal || "当日目标：成功着陆并达到 {stars} ★").replace("{stars}", dc.targetStars);
+    var head = '<div class="daily-head"><span class="daily-ico">📅</span><div class="daily-main">' +
+      '<div class="daily-title">' + esc(copy.title || "📅 每日挑战") + "</div>" +
+      '<div class="daily-sub">' + esc(copy.sub || "固定种子 · 同一天人人同图") + "</div></div>" +
+      '<button id="btn-daily" class="btn small primary" type="button">' + esc(copy.open || "进入今日挑战") + "</button></div>";
+    var goalLine = '<div class="daily-goal">' + esc(goal);
+    goalLine += " · " + esc(zone.name || d.zoneId) + " · " + esc(platLabel) + (d.tag ? " · " + esc(d.tag) : "");
+    if (d.done) goalLine += '<span class="daily-done">✅ ' + esc((copy.done || "今日已完成 · 最佳 {stars} ★").replace("{stars}", d.bestStars)) + "</span>";
+    goalLine += "</div>";
+    card.classList.remove("hidden");
+    card.innerHTML = head + goalLine;
+    var btn = $("btn-daily");
+    if (btn) btn.addEventListener("click", function () { sound.ensure(); sound.blip(); startDailyRound(); });
+  }
+
   function goalText(goal) {
-    if (!goal) return "落稳飞船";
     var star = "≥" + (goal.stars || 3) + "★";
     switch (goal.type) {
       case "richPlatform": return "落高产台 " + star;
@@ -1782,6 +1807,24 @@
       }
     }
 
+    // v3.1 P7：成就解锁行（首次解锁称号 + 一次性小额矿石）
+    var achEl = $("result-achievement");
+    if (achEl) {
+      var ach = r.achievement;
+      if (ach && ach.unlocked && ach.unlocked.length) {
+        var ah = ach.unlocked.map(function (u) {
+          return '<span class="ach-unlock">🏅 解锁成就「' + esc(u.title) + '」 · 矿石 +' + u.ore + "</span>";
+        }).join("");
+        var db = r.daily;
+        if (db && db.done) ah += '<span class="ach-unlock daily">📅 每日挑战已完成 · 最佳 ' + db.bestStars + " ★</span>";
+        achEl.classList.remove("hidden");
+        achEl.innerHTML = ah;
+      } else {
+        achEl.classList.add("hidden");
+        achEl.innerHTML = "";
+      }
+    }
+
     var rankEl = $("result-rank");
     if (rankEl) {
       var lr = ui.lastRank;
@@ -1874,6 +1917,43 @@
           '<div class="rank-zone-date">' + esc(fmtRankDate(b.date)) + '</div></div>';
       }).join("");
       if (!html) html = '<div class="rank-empty">暂无矿区纪录</div>';
+    } else if (tab === "achievements") {
+      var ac = cfg.achievements || {};
+      var items = ac.items || [];
+      var copy = ac.copy || {};
+      var got = Object.keys(progress.state.ach.unlocked || {}).length;
+      var head = '<div class="rank-grid"><div class="rank-cell"><span>' + esc(copy.title || "🏅 成就图鉴") + "</span><b>" + esc((copy.count || "已解锁 {got}/{total}").replace("{got}", got).replace("{total}", items.length)) + "</b></div></div>";
+      var rows = items.map(function (it) {
+        var un = progress.state.ach.unlocked[it.id];
+        var cls = un ? "ach-row unlocked" : "ach-row locked";
+        var status = un ? "🏅 " + esc(copy.unlocked || "已解锁") : "🔒 " + esc(copy.locked || "未解锁");
+        var ore = it.ore != null ? " · 矿石 +" + it.ore : "";
+        return '<div class="' + cls + '"><span class="ach-name">' + (un ? "🏅" : "🔒") + " " + esc(it.title) + "</span>" +
+          '<span class="ach-desc">' + esc(it.desc || "") + "</span>" +
+          '<span class="ach-status">' + status + esc(ore) + "</span></div>";
+      }).join("");
+      html = head + rows;
+      if (!items.length) html = '<div class="rank-empty">暂无成就</div>';
+    } else if (tab === "archive") {
+      var arc = cfg.archive || {};
+      var sum = progress.archiveSummary();
+      var platTxt = { main: "标准台", rich: "高产台", buffer: "缓冲台" }[sum.favPlatform] || "—";
+      var avg = sum.avgStars != null ? sum.avgStars.toFixed(1) : "—";
+      var rate = Math.round((sum.successRate || 0) * 100) + "%";
+      var cells = [
+        [arc.copy && arc.copy.style || "驾驶风格", sum.style],
+        [arc.copy && arc.copy.avgStars || "平均星级", avg + " ★"],
+        [arc.copy && arc.copy.favPlatform || "最爱平台", platTxt],
+        [arc.copy && arc.copy.highlights || "高光累计", "擦肩 " + (sum.highlights.nearMiss || 0) + " 次"],
+        ["着陆次数", sum.runs + " 次"],
+        ["成功 / 失败", sum.successes + " / " + sum.failures],
+        ["成功率", rate],
+        ["当前 / 最高连胜", sum.streak + " / " + sum.bestStreak + " 次"],
+        ["累计矿石", sum.oreEarned + " 矿"]
+      ];
+      html = '<div class="rank-grid">' + cells.map(function (x) {
+        return '<div class="rank-cell"><span>' + x[0] + "</span><b>" + x[1] + "</b></div>";
+      }).join("") + "</div>";
     } else {
       var car = leaderboard.career();
       var best = leaderboard.top(1)[0];
@@ -1965,10 +2045,27 @@
     sound.ensure();
     if (game.isRunning()) return { ok: false, code: "already_running" };
     clearAllInputs();
-    var r = game.startRound();
+    // v3.1 P7：每日挑战模式用当日固定种子与矿区；普通出发走随机种子
+    var seed = null;
+    if (ui.dailyMode) {
+      var d = progress.dailyChallenge();
+      seed = d.seed;
+      game.zoneId = d.zoneId;
+    }
+    var r = game.startRound(seed);
+    ui.dailyMode = false;
     if (r.ok) log("出发采矿：" + (game.zone().name) + " · 第 " + r.round + " 次着陆");
     return r;
   }
+
+  // v3.1 P7：以每日挑战模式开一局（倒计时/重开沿用同一种子）
+  function startDailyRound() {
+    sound.ensure();
+    if (game.isRunning()) return { ok: false, code: "already_running" };
+    ui.dailyMode = true;
+    return startRound();
+  }
+
   function refreshCurrentScreen() {
     if (ui.screen === "hangar") renderHangar();
   }

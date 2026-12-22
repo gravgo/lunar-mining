@@ -1434,6 +1434,123 @@
       "closeBtn": "收下奖励",
       "stats": "航线 {miles} 趟 · 人情补给累计 {ore} 矿 · 留箱 {opened} 次 · 免修券 {coupons} 张 · 集齐礼包 {gifts} 次 · 当前主题「{theme}」"
     }
+  },
+  "daily": {
+    "enabled": true,
+    "seedSalt": 20261222,
+    "targetStars": 3,
+    "reward": {
+      "enabled": true,
+      "ore": 3,
+      "label": "每日挑战"
+    },
+    "copy": {
+      "title": "📅 每日挑战",
+      "sub": "固定种子 · 同一天人人同图",
+      "goal": "当日目标：成功着陆并达到 {stars} ★",
+      "done": "今日已完成 · 最佳 {stars} ★",
+      "open": "进入今日挑战"
+    }
+  },
+  "achievements": {
+    "enabled": true,
+    "maxPerRun": 8,
+    "reward": {
+      "ore": 3
+    },
+    "items": [
+      {
+        "id": "first_zone",
+        "title": "首航成功",
+        "type": "firstClear",
+        "ore": 3,
+        "desc": "成功着陆任一矿区"
+      },
+      {
+        "id": "all_zones",
+        "title": "全域勘探",
+        "type": "zonesCleared",
+        "ore": 8,
+        "desc": "解锁全部 5 个矿区"
+      },
+      {
+        "id": "five_star",
+        "title": "完美着陆",
+        "type": "stars",
+        "threshold": 5,
+        "ore": 5,
+        "desc": "单局达到 5 ★"
+      },
+      {
+        "id": "flawless",
+        "title": "无伤降落",
+        "type": "flawless",
+        "ore": 3,
+        "desc": "全程未擦碰地形与陨石"
+      },
+      {
+        "id": "near_miss",
+        "title": "擦肩老手",
+        "type": "nearMiss",
+        "threshold": 5,
+        "ore": 3,
+        "desc": "累计擦肩 5 次"
+      },
+      {
+        "id": "fuel_saver",
+        "title": "省油机长",
+        "type": "fuelSaver",
+        "ore": 2,
+        "desc": "拿到省油高光"
+      },
+      {
+        "id": "fast_land",
+        "title": "快落先锋",
+        "type": "fast",
+        "ore": 2,
+        "desc": "拿到快落高光"
+      },
+      {
+        "id": "line_steady",
+        "title": "稳准成型",
+        "type": "careerLine",
+        "line": "steady",
+        "ore": 4,
+        "desc": "稳准倾向成型"
+      },
+      {
+        "id": "line_rich",
+        "title": "高产成型",
+        "type": "careerLine",
+        "line": "rich",
+        "ore": 4,
+        "desc": "高产倾向成型"
+      },
+      {
+        "id": "line_agile",
+        "title": "机动成型",
+        "type": "careerLine",
+        "line": "agile",
+        "ore": 4,
+        "desc": "机动倾向成型"
+      }
+    ],
+    "copy": {
+      "title": "🏅 成就图鉴",
+      "count": "已解锁 {got}/{total}",
+      "locked": "未解锁",
+      "unlocked": "已解锁"
+    }
+  },
+  "archive": {
+    "enabled": true,
+    "copy": {
+      "title": "🧑‍🚀 机长档案",
+      "style": "驾驶风格",
+      "avgStars": "平均星级",
+      "favPlatform": "最爱平台",
+      "highlights": "高光累计"
+    }
   }
 };
 })(typeof window !== "undefined" ? window : globalThis);

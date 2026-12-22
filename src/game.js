@@ -36,6 +36,7 @@
     this.successStreak = 0;  // 连续成功次数：失败 / R 重开清零，3 的倍数触发连击彩蛋
     this._lastPick = {};     // 每个文案池上一次抽到的句子（避免连续重复）
     this.meteorField = null; // v2.3：本局陨石场（每局按地形种子重建）
+    this.dailyMode = false; // v3.1 P7：显式种子开局 = 每日挑战局
     // v3.0 P0 M3：过程高光累计（局内即时数据，不写存档）
     this.highlights = { nearMiss: 0, onTarget: false, fuelSaver: false, fast: false, flawless: true, pushMs: 0, onTargetMs: 0 };
   }
@@ -161,6 +162,7 @@
     this._resetInput();
     this.result = null;
     this.targetPlatformId = "main"; // v3.0 P0 M2：每局回到默认主平台
+    this.dailyMode = (seed != null); // v3.1 P7：显式传入种子 = 每日挑战局（普通局不传 seed）
     // v3.0 P0 M3：重置过程高光
     this.highlights = { nearMiss: 0, onTarget: false, fuelSaver: false, fast: false, flawless: true, pushMs: 0, onTargetMs: 0 };
     // v2.3：空中陨石场（每局按地形种子重建，R 重开换种子 → 换陨石序列）；v2.4.6 按飞船等级 9 档加压（难度以躲陨石为主）
@@ -420,6 +422,7 @@
       highlights: hlOn ? { nearMiss: hl.nearMiss, onTarget: hl.onTarget, fuelSaver: hl.fuelSaver, fast: hl.fast, flawless: hl.flawless } : null,
       round: this.round, zoneId: this.zoneId, zoneName: zone.name || "",
       seed: this.terrain.seed,
+      dailyMode: this.dailyMode === true,
       collisionGroundY: collision && collision.groundY != null ? collision.groundY : null,
       damage: damage,
       repairCost: success ? 0 : (damage ? damage.cost : 0),

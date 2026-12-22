@@ -41,8 +41,20 @@
       shareStats: { shares: 0, boxes: 0 },
       failLog: [], // v3.0.1：最近失败记录（最多 12 条，供 AI 检测按失误原因对症推荐）
       chapter: this._chapterDefaults(), // v3.1 N1：五章任务链进度
-      career: this._careerDefaults() // v3.1 N3：三职业倾向 / 结局记录
+      career: this._careerDefaults(), // v3.1 N3：三职业倾向 / 结局记录
+      daily: this._dailyDefaults(), // v3.1 P7：每日挑战当日状态
+      ach: this._achDefaults() // v3.1 P7：成就解锁与累计进度
     };
+  };
+
+  // v3.1 P7：每日挑战默认结构
+  Progress.prototype._dailyDefaults = function () {
+    return { date: "", seed: 0, zoneId: "", platform: "main", tag: "", bestStars: 0, bestScore: 0, done: false, runs: 0 };
+  };
+
+  // v3.1 P7：成就默认结构
+  Progress.prototype._achDefaults = function () {
+    return { unlocked: {}, progress: {}, hl: { flawless: 0, fuelSaver: 0, fast: 0, nearMiss: 0 } };
   };
 
   // v3.1 N3：职业倾向默认结构
@@ -150,7 +162,60 @@
     out.chapter = this._sanitizeChapter(raw.chapter, d.chapter);
     // v3.1 N3：职业倾向 / 结局迁移
     out.career = this._sanitizeCareer(raw.career, d.career);
+    // v3.1 P7：每日挑战 / 成就迁移
+    out.daily = this._sanitizeDaily(raw.daily, d.daily);
+    out.ach = this._sanitizeAch(raw.ach, d.ach);
     return out;
+  };
+
+  // v3.1 P7：每日挑战子段钳位
+  Progress.prototype._sanitizeDaily = function (raw, dft) {
+    var d = dft || this._dailyDefaults();
+    if (!raw || typeof raw !== "object") return d;
+    var zoneId = (raw.zoneId && this.cfg.zones && this.cfg.zones[raw.zoneId]) ? raw.zoneId : "";
+    var platform = ["main", "rich", "buffer"].indexOf(raw.platform) >= 0 ? raw.platform : "main";
+    return {
+      date: typeof raw.date === "string" ? raw.date.slice(0, 10) : "",
+      seed: clampInt(raw.seed, 0, 0xffffffff),
+      zoneId: zoneId,
+      platform: platform,
+      tag: typeof raw.tag === "string" ? raw.tag.slice(0, 24) : "",
+      bestStars: clampInt(raw.bestStars, 0, 5),
+      bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
+      done: !!raw.done,
+      runs: clampInt(raw.runs, 0, 1e9)
+    };
+  };
+
+  // v3.1 P7：成就子段钳位（仅保留配置内合法 id）
+  Progress.prototype._sanitizeAch = function (raw, dft) {
+    var d = dft || this._achDefaults();
+    if (!raw || typeof raw !== "object") return d;
+    var valid = {}, items = (this.cfg.achievements && this.cfg.achievements.items) || [];
+    items.forEach(function (it) { valid[it.id] = true; });
+    var unlocked = {};
+    if (raw.unlocked && typeof raw.unlocked === "object") {
+      Object.keys(raw.unlocked).forEach(function (id) {
+        if (!valid[id]) return;
+        var e = raw.unlocked[id] || {};
+        unlocked[id] = { at: clampInt(e.at, 0, 1e9), stars: clampInt(e.stars, 0, 5) };
+      });
+    }
+    var progress = {};
+    if (raw.progress && typeof raw.progress === "object") {
+      Object.keys(raw.progress).forEach(function (id) {
+        if (!valid[id]) return;
+        progress[id] = Math.max(0, Math.floor(Number(raw.progress[id]) || 0));
+      });
+    }
+    var hl = { flawless: 0, fuelSaver: 0, fast: 0, nearMiss: 0 };
+    if (raw.hl && typeof raw.hl === "object") {
+      hl.flawless = clampInt(raw.hl.flawless, 0, 1e9);
+      hl.fuelSaver = clampInt(raw.hl.fuelSaver, 0, 1e9);
+      hl.fast = clampInt(raw.hl.fast, 0, 1e9);
+      hl.nearMiss = clampInt(raw.hl.nearMiss, 0, 1e9);
+    }
+    return { unlocked: unlocked, progress: progress, hl: hl };
   };
 
   Progress.prototype._sanitizeCareer = function (raw, dft) {
@@ -525,6 +590,9 @@
     }
     // v3.1 N3：职业倾向加权入账（受单局封顶余量约束）+ 终章结局锁定
     result.career = this.applyCareerOnResult(result, rw, mbOre);
+    // v3.1 P7：成就判定入账（一次性小额矿石，已解锁不重复发）+ 每日挑战记录
+    result.achievement = this.evaluateAchievements(result, rw);
+    result.daily = this.recordDailyResult(result, undefined, result.dailyMode);
     this.recordEnding(result, result.chapter);
     this.save();
     return rw;
@@ -986,6 +1054,229 @@
       ore: ore, part: part ? 1 : 0, coupon: coupon ? 1 : 0, badge: badge, gift: gift, giftInfo: giftInfo,
       levelBefore: beforeLvl, levelAfter: lvl, levelUp: after.level > beforeLvl ? { from: beforeLvl, to: after.level, name: after.name } : null,
       progress: this.supplyBadgeProgress(), levelInfo: after
+    };
+  };
+
+  // ================= v3.1 P7 留存钩子：每日挑战 / 成就 / 档案 =================
+
+  Progress.prototype.dailyCfg = function () {
+    var d = this.cfg.daily || {};
+    return {
+      enabled: d.enabled !== false,
+      seedSalt: d.seedSalt != null ? d.seedSalt : 0,
+      targetStars: d.targetStars != null ? d.targetStars : 3,
+      reward: d.reward || { enabled: true, ore: 3, label: "每日挑战" },
+      copy: d.copy || {}
+    };
+  };
+
+  Progress.prototype.achievementsEnabled = function () {
+    return !!(this.cfg.achievements && this.cfg.achievements.enabled !== false);
+  };
+
+  // 当日日期字符串（本机日历 YYYY-MM-DD）；可显式传入便于测试复现
+  Progress.prototype._todayStr = function (nowDate) {
+    if (typeof nowDate === "string" && nowDate) return nowDate.slice(0, 10);
+    var d = new Date();
+    function p(n) { return n < 10 ? "0" + n : "" + n; }
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  };
+
+  // 按日期派生确定性种子（同一天恒定、跨天变化）
+  Progress.prototype._dailySeed = function (dayStr) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayStr || "");
+    var dayCode = m ? (Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3])) : 0;
+    var salt = this.dailyCfg().seedSalt;
+    return ((dayCode ^ salt ^ 0x9e3779b9) >>> 0);
+  };
+
+  // 当日挑战配置：日期不一致时重置并重抽组合；返回当日状态
+  Progress.prototype.dailyChallenge = function (nowDate) {
+    var dc = this.dailyCfg(), st = this.state.daily;
+    var day = this._todayStr(nowDate);
+    if (st.date !== day) {
+      var seed = this._dailySeed(day);
+      var rng = root.Lunar && root.Lunar.mulberry32 ? root.Lunar.mulberry32(seed) : function () { return 0; };
+      var zones = (this.cfg.zoneOrder && this.cfg.zoneOrder.length) ? this.cfg.zoneOrder : Object.keys(this.cfg.zones || {});
+      var plats = ["main", "rich", "buffer"];
+      var tags = [];
+      (this.cfg.story && this.cfg.story.chapters || []).forEach(function (ch) {
+        (ch.tags || []).forEach(function (t) { if (tags.indexOf(t) < 0) tags.push(t); });
+      });
+      st.date = day;
+      st.seed = seed;
+      st.zoneId = zones[Math.floor(rng() * zones.length)] || "";
+      st.platform = plats[Math.floor(rng() * plats.length)];
+      st.tag = tags.length ? tags[Math.floor(rng() * tags.length)] : "";
+      st.bestStars = 0; st.bestScore = 0; st.done = false; st.runs = 0;
+    }
+    return {
+      date: st.date, seed: st.seed, zoneId: st.zoneId, platform: st.platform, tag: st.tag,
+      bestStars: st.bestStars, bestScore: st.bestScore, done: st.done, runs: st.runs
+    };
+  };
+
+  // 挑战局入账：runs+1；成功且达门槛置 done、更新最佳；返回当日状态
+  Progress.prototype.recordDailyResult = function (result, nowDate, dailyMode) {
+    if (root.__P7DBG) console.log("[daily] dailyMode=", dailyMode, "result.dailyMode=", result && result.dailyMode, "success=", result && result.success);
+    if (!this.dailyCfg().enabled) return this.dailyChallenge(nowDate);
+    var st = this.state.daily;
+    this.dailyChallenge(nowDate);
+    st.runs += 1;
+    if (result && result.success) {
+      var stars = clampInt(result.stars, 0, 5);
+      var score = this._resultScore(result);
+      var hit = stars >= this.dailyCfg().targetStars;
+      if (hit) st.done = true;
+      if (stars > st.bestStars || (stars === st.bestStars && score > st.bestScore)) {
+        st.bestStars = stars; st.bestScore = score;
+      }
+      // 当日首次达标给一次性小额矿石；仅挑战模式发放，同日重复达标不重复发
+      var rew = this.dailyCfg().reward || {};
+      var awarded = 0;
+      if (dailyMode && rew.enabled !== false && hit && !st._rewarded) {
+        awarded = rew.ore != null ? rew.ore : 3;
+        st._rewarded = true;
+      }
+      if (result.rewards) {
+        result.rewards.dailyBonus = awarded;
+        if (awarded > 0) {
+          result.rewards.ore += awarded; result.rewards.totalOre += awarded;
+          this.state.ore += awarded; this.state.oreMined += awarded;
+        }
+      }
+    }
+    return {
+      date: st.date, seed: st.seed, zoneId: st.zoneId, platform: st.platform, tag: st.tag,
+      bestStars: st.bestStars, bestScore: st.bestScore, done: st.done, runs: st.runs, rewarded: !!st._rewarded
+    };
+  };
+
+  // 复用排行榜计分口径算本局分数（仅用于挑战最佳比较，不入榜）
+  Progress.prototype._resultScore = function (result) {
+    var lb = null;
+    try { lb = new root.Lunar.Leaderboard(this.cfg, null); } catch (e) { lb = null; }
+    if (lb && typeof lb.computeScore === "function") {
+      var d = lb.computeScore(this.cfg, result);
+      return d ? d.total : 0;
+    }
+    return 0;
+  };
+
+  // 单条成就是否命中（累计型读 progress；其余按本局 result 即时判定）
+  Progress.prototype._achHit = function (item, result, agg) {
+    var hl = result && result.highlights;
+    switch (item.type) {
+      case "firstClear":
+        return !!(result && result.success);
+      case "zonesCleared":
+        return agg.zonesCleared >= agg.zonesTotal;
+      case "stars":
+        return !!(result && result.success && clampInt(result.stars, 1, 5) >= (item.threshold || 5));
+      case "flawless":
+        return !!(hl && hl.flawless);
+      case "nearMiss":
+        return (agg.nearMiss || 0) >= (item.threshold || 5);
+      case "fuelSaver":
+        return !!(hl && hl.fuelSaver);
+      case "fast":
+        return !!(hl && hl.fast);
+      case "careerLine": {
+        var label = this.careerSummary();
+        return !!(label.line && item.line && label.line === item.line);
+      }
+      default:
+        return false;
+    }
+  };
+
+  // 逐条目判定累计/解锁；首次解锁按条目额度入账（受单局封顶）；返回解锁清单
+  Progress.prototype.evaluateAchievements = function (result, reward) {
+    if (!this.achievementsEnabled()) return { unlocked: [], awarded: 0 };
+    if (!result || !result.success) return { unlocked: [], awarded: 0 }; // 失败局不判定成就
+    var cfg = this.cfg.achievements || {};
+    var items = cfg.items || [];
+    var cap = cfg.maxPerRun != null ? cfg.maxPerRun : 8;
+    var agg = this._achAggregate(result);
+    var unlocked = [], awarded = 0;
+    var self = this;
+    // 累计型：当值并入 progress（避免重复累计），达阈值解锁一次
+    if (agg.nearMissDelta > 0) {
+      this.state.ach.progress["near_miss"] = agg.nearMiss;
+    }
+    // 高光计数累计（成功局）：供驾驶档案聚合展示
+    var hl = result && result.highlights;
+    var hlStore = this.state.ach.hl;
+    if (hl) {
+      if (hl.flawless) hlStore.flawless += 1;
+      if (hl.fuelSaver) hlStore.fuelSaver += 1;
+      if (hl.fast) hlStore.fast += 1;
+      hlStore.nearMiss += agg.nearMissDelta;
+    }
+    items.forEach(function (item) {
+      if (!item || !item.id) return;
+      if (self.state.ach.unlocked[item.id]) return; // 已解锁不重复发
+      var hit = self._achHit(item, result, agg);
+      if (!hit) return;
+      var ore = item.ore != null ? item.ore : (cfg.reward && cfg.reward.ore != null ? cfg.reward.ore : 3);
+      var room = Math.max(0, cap - awarded);
+      var applied = Math.min(ore, room);
+      self.state.ach.unlocked[item.id] = { at: self.state.runs, stars: clampInt(result.stars, 0, 5) };
+      unlocked.push({ id: item.id, title: item.title || item.id, ore: applied });
+      awarded += applied;
+    });
+    if (reward && awarded > 0) {
+      // 成就一次性里程碑：叠在主矿石之上，进 reward.ore/totalOre 与 state.ore/oreMined；不抬高 firstClearBonus、parts、职业加权与榜分
+      reward.achievement = awarded;
+      reward.ore += awarded;
+      reward.totalOre += awarded;
+      this.state.ore += awarded;
+      this.state.oreMined += awarded;
+    }
+    return { unlocked: unlocked, awarded: awarded };
+  };
+
+  // 成就聚合：已解锁矿区数、总数、累计擦肩（当值并入累计，供累计型判定）
+  Progress.prototype._achAggregate = function (result) {
+    var zones = Object.keys(this.cfg.zones || {});
+    var cleared = 0;
+    zones.forEach(function (z) { if (this.state.cleared[z]) cleared += 1; }, this);
+    var nearMiss = Math.max(0, Math.floor(Number(result && result.nearMiss) || 0));
+    var saved = this.state.ach.progress["near_miss"] || 0;
+    return { zonesCleared: cleared, zonesTotal: zones.length, nearMiss: saved + nearMiss, nearMissDelta: nearMiss };
+  };
+
+  // 驾驶档案聚合（只读现有 state / 生涯，不新增采集）
+  Progress.prototype.archiveSummary = function () {
+    var label = this.careerSummary();
+    var runs = this.state.runs || 0;
+    // 从本机排行榜成功局记录聚合（高光计数；平台类型记录未存，最爱平台回退 —）
+    var recs = [];
+    try { if (root.Lunar.Leaderboard) { var lb = new root.Lunar.Leaderboard(this.cfg, null); recs = lb.state.records || []; } } catch (e) { recs = []; }
+    var successes = 0, starsSum = 0, nearMiss = 0;
+    recs.forEach(function (r) {
+      successes += 1;
+      starsSum += clampInt(r.stars, 0, 5);
+      nearMiss += Math.floor(r.nearMiss || 0);
+    });
+    var avgStars = successes > 0 ? Math.round(starsSum / successes * 10) / 10 : null;
+    var car = null;
+    try { if (root.Lunar.Leaderboard) { var lb2 = new root.Lunar.Leaderboard(this.cfg, null); car = lb2.career(); } } catch (e) { car = null; }
+    var hlStore = (this.state.ach && this.state.ach.hl) || { flawless: 0, fuelSaver: 0, fast: 0, nearMiss: 0 };
+    return {
+      style: label.name || "混合新手",
+      line: label.line,
+      hybrid: label.hybrid,
+      avgStars: avgStars,
+      favPlatform: null,
+      highlights: { flawless: hlStore.flawless || 0, fuelSaver: hlStore.fuelSaver || 0, fast: hlStore.fast || 0, nearMiss: hlStore.nearMiss || 0 },
+      streak: car ? car.streak : 0,
+      bestStreak: car ? car.bestStreak : 0,
+      successes: successes,
+      failures: car ? car.failures : 0,
+      successRate: car && car.successRate != null ? car.successRate : (runs ? successes / runs : 0),
+      oreEarned: this.state.oreMined || 0,
+      runs: runs
     };
   };
 

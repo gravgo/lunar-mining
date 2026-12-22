@@ -105,6 +105,19 @@
                 </div>
               </div>
 
+              <!-- v3.1 P7：每日挑战 -->
+              <div id="daily-card" class="daily-card">
+                <div class="daily-head">
+                  <span class="daily-ico">📅</span>
+                  <div class="daily-main">
+                    <div class="daily-title" id="daily-title">📅 每日挑战</div>
+                    <div class="daily-sub" id="daily-sub">固定种子 · 同一天人人同图</div>
+                  </div>
+                  <button id="btn-daily" class="btn small primary" type="button">进入今日挑战</button>
+                </div>
+                <div class="daily-goal" id="daily-goal"></div>
+              </div>
+
               <div class="hangar-actions">
                 <button id="btn-go" class="btn big primary go-btn">🚀 出发采矿 →</button>
                 <div class="zone-line" id="zone-line">当前目标：Lv.1 静海平原 · 重力 130 px/s² · 限时 120s</div>
@@ -134,6 +147,7 @@
               <div class="stats-grid" id="result-stats"></div>
               <div class="result-highlights hidden" id="result-highlights"></div>
               <div class="result-chapter hidden" id="result-chapter"></div>
+              <div class="result-achievement hidden" id="result-achievement"></div>
               <div class="result-rank-row">
                 <div class="result-rank" id="result-rank"></div>
                 <button id="btn-result-rank" class="rank-link" type="button">查看排行榜 →</button>
@@ -167,6 +181,8 @@
                 <button class="rank-tab active" type="button" data-rank-tab="top">总榜 Top 10</button>
                 <button class="rank-tab" type="button" data-rank-tab="zones">矿区纪录</button>
                 <button class="rank-tab" type="button" data-rank-tab="career">生涯统计</button>
+                <button class="rank-tab" type="button" data-rank-tab="achievements">成就</button>
+                <button class="rank-tab" type="button" data-rank-tab="archive">档案</button>
               </div>
               <div class="rank-content" id="rank-content"></div>
               <div class="rank-actions">
