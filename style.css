@@ -252,6 +252,13 @@ html, body {
 .result-highlights { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .result-highlights .hl-label { font-size: 22px; color: #8fa3c8; }
 .result-highlights .hl-tag { background: rgba(255, 212, 92, 0.12); border: 1px solid rgba(255, 212, 92, 0.32); color: #ffe08a; border-radius: 14px; padding: 6px 14px; font-size: 24px; font-weight: 700; }
+/* v3.1 N1：章节评语块 */
+.result-chapter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; background: rgba(127, 211, 255, 0.08); border: 1px solid rgba(127, 211, 255, 0.22); border-radius: 14px; }
+.result-chapter .ch-label { font-size: 23px; font-weight: 800; color: #9fe6ff; }
+.result-chapter .ch-tag { background: rgba(127, 211, 255, 0.14); color: #cdeeff; border-radius: 12px; padding: 4px 12px; font-size: 23px; font-weight: 700; }
+.result-chapter .ch-quip { font-size: 23px; color: #e8eeff; }
+.result-chapter .ch-next { font-size: 22px; color: #ffd45c; font-weight: 700; }
+.chapter-line { color: #7fd3ff; }
 .result-actions { display: flex; gap: 20px; margin-top: 4px; }
 .result-actions .btn { flex: 1; }
 

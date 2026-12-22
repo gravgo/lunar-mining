@@ -16,6 +16,8 @@
 >
 > **v2.4.11 飞船实时动态光影（2026-12-22）**：在 9 档内联 WebP 精灵之上加一层 Canvas 实时叠加光影——① 机身呼吸光晕（按档位配色，正弦脉动，低阶暖金、高阶青蓝）；② 翼尖 / 天线信标闪烁（相位错开的柔光点，左红右白或同色）；③ t7 / t8 聚变核心脉动光球；④ t9 金月环流光弧段缓慢旋转 + 周边星点明灭；⑤ 推进时喷口辉光随推力强弱脉动（火焰本体仍烘焙在贴图内，不重画整条焰流）。`prefers-reduced-motion` 下定常微光，不呼吸 / 不闪烁 / 不旋转；物理判定、精灵对位、宽度尺寸全部不变。SW 缓存升级为 `lunar-v2-cache-24`。测试：smoke 2327、shot 184、mobile 98、online 32 全绿。
 >
+> **v3.1 N1 章节骨架（2026-12-22，灰盒）**：五章任务链绑定现有五矿区（试飞日 → 第一桶矿 → 裂谷零件 → 货运航线 → 最后试飞），章首简报 / 章末评语 / 顺序通关解锁；目标复用现有结果字段（星级 / 高产台 / 无伤 / 省油），进度存档 `state.chapter` 兼容旧档迁移；仅目标达标局计入章节星级与任务次数，开关可回退 v2.4.0。职业标签 / 结局分支 / 任务池轮换留 N2~N4。SW 缓存升级为 `lunar-v2-cache-25`。测试：smoke 2377、mobile 99、shot 184 全绿。
+>
 > 沿用 v2.1~v2.3.3：飞船自动保持垂直，电脑 `←/→`（或 `A/D`）平移、`↑/空格/W` 主推进、`Enter` 开始 / 再来一局、`R` 重开本次着陆（不扣维修费、不计成绩）；手机端底部三键触屏「左移 / 右移 / 推」，**手机版没有重开按钮**；2 秒金句贴纸、空中陨石、9 级外观、本机排行榜、失败特效增强、198 条解压文案。v1.x 直播版与 v2.0~v2.3.x 的文档、截图、exe 全部保留备查。
 
 **玩法一句话**：开着亲手升级的登月舱去月球矿区采矿——躲开从天而降的陨石，在限时内把飞船稳稳落在绿色着陆区里，带回矿石与月核零件，回船坞升级 6 个部件、给爱舰起名、分享战绩开补给舱，解锁越来越危险的矿区。落得好会五星加身，摔了也会被全屏逗。
@@ -31,10 +33,10 @@
 | 手机浏览器局域网测试 | 电脑上 `node tools/serve.cjs`（或 `npm run serve`），手机连同一 Wi-Fi 打开终端打印的 `http://192.168.x.x:8080/` |
 | 浏览器直接玩 | 双击 `启动游戏(浏览器).bat`，或 Chrome/Edge 打开 `app/index.html` |
 | Electron 开发运行 | `npm start` |
-| 无头逻辑测试 | `npm test`（`node tests/smoke.cjs`，**2327 条断言**） |
+| 无头逻辑测试 | `npm test`（`node tests/smoke.cjs`，**2377 条断言**） |
 | 桌面界面 / 截图验证 | `npm run shot`（Electron 离屏 1500×1000，**184 项**，输出到 `docs/shots/`） |
-| 手机触屏 + PWA 验证 | `npm run test:mobile`（390×844 离屏窗口，**98 项**，含 SW 离线重载） |
-| 线上地址实测 | `npm run test:online`（打开线上地址，**32 项**：版本 2.4.0、限时表 / 自动矿区 / v2.4.6 着陆区统一 190px + 重力表 130→194 + 陨石 9 档 / v2.4.7 1~9 档飞行精灵就绪 + flightBox 252×322 / v2.4.8 SpaceBg 就绪 station-earth / v2.4.9 双主题 + 弹窗切「深空星海」+ 断网切换 / v3.0.1 AI检测+手动升级双按钮 + 状态行 + 无确认弹窗 + 高度倍率 Lv.2 1.3× / Lv.9 3.4× / 74 条文案 / 9 chip / 出发采矿 168px / 部件弹窗 / 补给站卡 / SW 缓存 `lunar-v2-cache-24` 含 shipImgData.js / 线上 main.js 与本地一致 / 断网重载，重拍 `16_github_pages_online.png`） |
+| 手机触屏 + PWA 验证 | `npm run test:mobile`（390×844 离屏窗口，**99 项**，含 SW 离线重载） |
+| 线上地址实测 | `npm run test:online`（打开线上地址，**32 项**：版本 2.4.0、限时表 / 自动矿区 / v2.4.6 着陆区统一 190px + 重力表 130→194 + 陨石 9 档 / v2.4.7 1~9 档飞行精灵就绪 + flightBox 252×322 / v2.4.8 SpaceBg 就绪 station-earth / v2.4.9 双主题 + 弹窗切「深空星海」+ 断网切换 / v3.0.1 AI检测+手动升级双按钮 + 状态行 + 无确认弹窗 + 高度倍率 Lv.2 1.3× / Lv.9 3.4× / 74 条文案 / 9 chip / 出发采矿 168px / 部件弹窗 / 补给站卡 / SW 缓存 `lunar-v2-cache-25` 含 shipImgData.js / 线上 main.js 与本地一致 / 断网重载，重拍 `16_github_pages_online.png`） |
 | 重新打包 exe | `node tools/pack.cjs dist_v2.4.0`（不传参数默认输出到 `dist/`） |
 | 发布到 GitHub Pages | `pwsh -NoProfile -File tools\deploy_ghpages.ps1`（同步 `app/` + 65 张截图 + README 到 `gravgo/lunar-mining` main；git push 不通时自动走 `tools/deploy_ghpages_api.cjs` REST 兜底） |
 
@@ -75,6 +77,7 @@
     - **需求①「飞船从 Lv.2 起每级加高 30%，提高每一级识别度」**：口径取线性 `hF(tier) = 1 + 0.30 × (tier − 1)` → Lv.1 1.0× / Lv.2 1.3× / Lv.3 1.6× / Lv.4 1.9× / Lv.5 2.2× / Lv.6 2.5× / Lv.7 2.8× / Lv.8 3.1× / Lv.9 3.4×（复利 1.3^8 = 8.16× 不现实，未采用）。**只纵向拉高**：宽度、`footHalfWidth 34`、`shipHalfHeight 44` 与着陆判定全不变。`shipArt.js` 导出 `heightScale(tier)`、`flightTopWall(tier) = 198 + 216 × hF`、`HEIGHT_STEP = 0.30`；`renderer.js` 在 `_drawShip()` 的 2× 矩阵内、以脚垫触地面为锚追加 `translate(0, anchorY) → scale(1, hF) → translate(0, −anchorY)`，护盾圈 / 稳姿环 / 环绕机器人 / 光晕 / 火焰 / RCS 喷口 / 实时动效 / 精灵全部随同一矩阵拉伸并保持对位；飘字、危险速度线、`_shipLabelUp()` 改用 `this._shipTopOff = 216·hF − 44`（Lv.1 172 → Lv.9 690.4）；`_shipDrawInfo` 增 `hF / topOff / anchorY / scale`。`physics.js` 顶部软墙由硬编码 414 改为 `params.topWall`（未注入时仍 414）；`game.js._prepareRound` 注入 `topWall = ShipArt.flightTopWall(tier)` 并让出生 `y = max(zone.startY, topWall)`。实测 Lv.1→9：软墙 414 / 478.8 / 543.6 / 608.4 / 673.2 / 738 / 802.8 / 867.6 / 932.4，任意等级在软墙处船顶墨线恒为 y=242（HUD 底 234 之下），出生船顶 248~259px。与并行接入的 Lv.7 PNG 样板（`shipImgData.js` + `RASTER_SHIPS`）共存：Lv.7 走 `<image>` 精灵且样板期跳过旧坐标动效叠加，阶梯高度同样生效，其余 8 档仍为 SVG 精灵 + 实时动效。
     - **需求②「AI 升级改为 AI 检测」**：船坞卡片改为「AI 检测助手 · 离线规则引擎 · 免 Token · 看失误原因，对症加强部件」，按钮为并排「🤖 AI检测 / 看失误 · 对症加强」+「🛠 手动升级」；删除自动升级大开关、首次确认弹窗（`#modal-ai-confirm`）与 `toggleAiAuto / enableAiAuto / runAiAuto / onHangarEnter`，启动时清掉旧键 `lunar_mining_ai_auto_v1`。`progress.js` 新增 `failLog`（最多 12 条 `{codes, z, t}`）：失败结算 `applyResult` 时按原因文本映射 `vy / vx / off / crash / meteor / timeout` 写入，成功不写，`_sanitize` 清洗非法条目。`aiAdvisor.js` 新增 `FAIL_META / FAIL_PRIORITY / FAIL_LOG_MAX / failCodesFromReasons / diagnose / detectAndUpgrade / failHint` 并重写 `statusLine`：垂直速度过大→**起落架** / 水平速度过大→**稳定器** / 偏离着陆区·撞上地形·被陨石击中→**侧推喷口** / 任务超时→**引擎**；同票按 `vy > vx > off > crash > meteor > timeout`；主因对症部件可升 → 目标即该部件；无记录或对症部件已满级 → `fallback` 按性价比推荐（`no_history / causes_maxed`）；`detectAndUpgrade` 只升目标部件、单次最多 8 级、每次按 `progress.upgrade()` 正常扣费；资源不足返回 `not_enough_ore / not_enough_parts` + `pick/gap`，**不扣任何资源**。界面侧：`aiDetect()` 执行后刷新战报行（「🧠 近N次 K 次「主因」→ 部件 Lv.a→Lv.b · 花 X 矿石」）、toast、日志、外观升级 / 首航礼；状态行 4 种文案（AI检测战报 / 近N次失败主因·对症加强 / 对症部件已满级·按性价比 / 暂无失误记录·按性价比 / 全部部件已满级 · 月神号完工）；失败结算卡损坏框内追加 `.res-ai-hint`「🧠 AI 检测：主因「…」→ 建议加强「…」（理由）」；调试台 AI 行同步显示当前诊断。旧 `recommend / applyOne / applyBatch / autoUpgrade` 保留作兜底与旧测试兼容（`LunarApp.aiApplyBatch` 仍可用）。
     - **测试与缓存**：`smoke` 2212 → **2336**（新增 8b 节 124 条：失误代码映射 / 无历史兜底 / 资源不足不扣 / 垂速×3→起落架连升且不碰其他部件 / 6 种失误×对应部件 / 多因排名与同票优先级 / 对症满级 causes_maxed / failLog 写入·成功不写·12 条截断·清洗 / heightScale 九档与每级 +0.30 / flightTopWall 船顶恒 242 / physics.topWall / Lv.1 与 Lv.2~9 开局 topWall 与出生高度 / renderer 分级加高常量；第 11 节缓存改 22 + shipImgData + 帮助条目 + 移除自动升级函数断言）；`shot` 162 → **185**（AI 检测全流程：无记录兜底→资源不足只建议→预置 3 次「垂直速度过大」→ 对症升 起落架 Lv.1→Lv.6 → 重置可重复；满级点 AI检测 不扣资源；失败结算卡 AI 提示（陨石 / 偏离 / 超时）；Lv.1~9 九档真机开局实测 hF / 软墙 / 出生船顶；新截图 `03_hangar_ai`、`03b_hangar_ai_detect`、`62_ship_tiers_height`、`63_ship_tier1_height`、`63_ship_tier9_height`，重拍 `05 / 33 / 49~54 / 18~20` 等）；`mobile` 97 → **98**（AI检测标签 + 新状态行 + 8 格结算统计 + cache-22 / ≥24 条 + shipImgData.js）；`online` 31 → **32**（AI检测标签 / 状态行 / 无确认弹窗 / detectAndUpgrade / heightScale Lv.2=1.3 & Lv.9=3.4 / cache-22 含 shipImgData.js）。SW 缓存升级为 `lunar-v2-cache-22`。
+23. **v3.1 N1 章节骨架（2026-12-22，灰盒）**：按 `docs/19` 剧情方案落地五章任务链（绑定现有五矿区：试飞日 / 第一桶矿 / 裂谷里的零件 / 货运航线 / 最后一次试飞）。① **配置**：`config.game.json → story.chapters`（开关 + 五章 id/zone/order/章节名/委托人/诉求/风险/目标 `goal`/通关 `unlock`/分档评语 `quips`），sync-config 同步；任务类型复用现有 result 字段——`stars` / `richPlatform`（高产台）/ `flawless`（无伤）/ `fuelSaver`（省油）。② **存档**：`state.chapter = { current, done, stars, missions, firstClear }` 五章数组；`_sanitizeChapter` 兼容旧档缺字段 / 非法值 / current 越界钳位；接口 `chapterList / currentChapter / isChapterUnlocked / _goalMet / applyChapterProgress / chapterProgress`。③ **推进规则**：顺序链解锁（前章完成才开下一章）；仅目标达标局计入章节星级与任务次数，非目标局不抬高通关门槛；通关条件 = 目标达标 + 本章最高星级达 unlock 阈值；`applyResult` 入账时写 `result.chapter = { index, order, id, name, goalDone, completed, unlockedNext, stars, missions, message }`。④ **界面**：船坞新增章节目标行 `#chapter-line`（第N章·名｜委托人：诉求　本章目标　风险）；结算卡新增章节评语块 `#result-chapter`（章节名 + 目标达成标记 + 分档评语 + 下一章解锁提示）；开关关闭回退 v2.4.0，不写章节进度、UI 不显示。⑤ **测试**：smoke 2327 → **2377**（+49 条：五章配置与矿区绑定 / 目标类型合法 / 默认存档结构 / 旧档迁移钳位 / 顺序解锁 / 四类目标判定 / 通关推进 / 失败不推进 / 评语分档 / 开关关闭 null / 新容器元素断言）；复用现有 `progress/game/main/index/style`，无新源码文件，SW 缓存升级为 `lunar-v2-cache-25`。已知边界：章节为叙事引导层，不锁现有按等级自动匹配矿区；职业标签 / 结局分支 / 任务类型池轮换 / 经济收口留 N2~N4。
 ## 核心玩法（一页版）
 
 1. **流程**：船坞 → 出发采矿（自动矿区）→ 倒计时 3 秒 → 着陆（限时 120→30 秒随等级缩短，躲陨石）→ 结算（1~5 星）→ 再来一次 / 回船坞升级 / 分享开补给舱。
@@ -114,7 +117,7 @@
 ## 手机与离线（PWA）
 
 - 手机像 App 一样运行：Android Chrome「安装应用 → 添加到主屏幕」，iOS Safari 分享 →「添加到主屏幕」。
-- Service Worker `sw.js` 缓存名 `lunar-v2-cache-24`，24 条资源（含 `shareCopy.js`、`shareCard.js`、`spaceBg.js`、`starBg.js`、`shipImgData.js`），自动清理旧缓存；断网可完整启动、可玩，198 条解压文案、74 条分享文案、两套动态太空背景（可离线切换）、排行榜、分享卡绘制均在本地。
+- Service Worker `sw.js` 缓存名 `lunar-v2-cache-25`，24 条资源（含 `shareCopy.js`、`shareCard.js`、`spaceBg.js`、`starBg.js`、`shipImgData.js`），自动清理旧缓存；断网可完整启动、可玩，198 条解压文案、74 条分享文案、两套动态太空背景（可离线切换）、排行榜、分享卡绘制均在本地。
 - 声音需先点一次（出发采矿 / 开始 / 再来一次）解锁（浏览器自动播放策略）。
 - 手机端「调试台」入口在屏幕右下角黑边区，倒计时与飞行时自动隐藏；窄屏船坞飞船卡纵向排列，AI 双按钮并排（各约 159×48 CSS px），「出发采矿」约 342×57 CSS px 完整可见。
 - 手机端分享：支持系统分享的设备直接弹系统面板（微信 / 朋友圈 / QQ 等），否则保存图片 + 复制文案。
@@ -125,10 +128,10 @@
 
 | 测试 | 结果 |
 |---|---|
-| `node tests/smoke.cjs` | **ALL PASSED · 断言 2327 条 / 2327 通过**（v2.4.11：RASTER_FX 9 档实时光影 / reducedMotion 守卫 / 缓存 -24；v2.4.10 内联 WebP 精灵；v3.0.1 AI 检测诊断 / 对症加强 / failLog / 飞船分级加高；v3.0 P0：节流 / 多平台 / 高光；v2.4.9 双背景等历史断言保留） |
+| `node tests/smoke.cjs` | **ALL PASSED · 断言 2377 条 / 2377 通过**（v3.1 N1 章节骨架：五章任务链 / 进度存档迁移 / 目标判定 / 顺序解锁 / 简报评语 / 开关回退；v2.4.11 RASTER_FX 9 档实时光影 / reducedMotion 守卫 / 缓存 -24；v2.4.10 内联 WebP 精灵；v3.0.1 AI 检测 / failLog / 分级加高；v3.0 P0 节流 / 多平台 / 高光；历史断言保留） |
 | `electron tests/shot.cjs` | **184 项通过 / 0 失败**（v2.4.10：1~9 档内联 WebP 精灵就绪 + 逐档不同 + 有效像素 + 脚垫贴地；v3.0.1：AI 检测卡片 + 无记录兜底 + 资源不足只建议 + 预置 3 次「垂直速度过大」→ 对症升 起落架 Lv.1→Lv.6 + 满级点 AI 检测不扣资源 + 失败结算 AI 提示（陨石 / 偏离 / 超时）+ Lv.1~9 真机开局实测 hF / 软墙 / 出生船顶 + 新截图 `03_hangar_ai`、`03b_hangar_ai_detect`、`62_ship_tiers_height`、`63_ship_tier1_height`、`63_ship_tier9_height`；v2.4.9：底栏 4 按钮布局 / 太空背景弹窗两张 9:16 实时预览 + 像素校验 / 点「深空星海」切换 + toast + localStorage / 4.3s A-B 动态对比 / 刷新恢复所选主题 / 58~61 截图；v2.4.8：SpaceBg 就绪 station-earth / 自转 A-B；v2.4.6：统一着陆区 + 重力 130→194 + 陨石 9 档；v2.4.5 2× 飞船与 HUD 避让；v2.4.3 船坞重排 / 双按钮 / 手动升级 6 部件弹窗 / 出发采矿 168px；首航礼 / 分享卡 / 大倒计时 / 五星结算 / 补给站 / 陨石 / 失败维修费 / 存档重载 / 纯玩法模式），控制台 0 报错 |
-| `electron tests/mobile.cjs` | **98 项通过 / 0 失败**（390×844：窄屏布局、AI 双按钮并排「AI检测 / 手动升级」+ 新状态行、性能胶囊在飞船列、出发采矿完整可见、手动升级弹窗、底栏 4 按钮并排触控约 45 CSS px、太空背景弹窗在屏内 + 两卡预览非空 + 点「深空星海」切换、飞行中切换深空星海（`12b_mobile_flying_starfield.png`）、触控尺寸、触屏三键、3★ 结算、8 格统计、排行榜、分享弹窗、刷新存档、cache-24 / ≥24 条离线重载含 shipImgData.js / 离线动态太空背景就绪 / 断网切换深空星海），控制台 0 报错 |
-| `electron tests/online.cjs` | **32 项通过 / 0 失败**（线上 v2.4.0、限时表、自动矿区、v2.4.6 着陆区统一 190px / 重力 130→194 / 陨石 9 档、1~9 档飞行精灵就绪 + flightBox 252×322、v2.4.8 SpaceBg 就绪 station-earth、v2.4.9 双主题 + 弹窗点「深空星海」切换就绪并记住 + 切回默认 + 断网重载后切换成功、v3.0.1「AI检测」标签 + 状态行 + 无确认弹窗 + `detectAndUpgrade` + 飞行高度倍率 Lv.2 1.3× / Lv.9 3.4×、74 条文案、SW `lunar-v2-cache-24` 含 starBg.js / shipImgData.js、手动升级弹窗 / 出发采矿 168px、线上 main.js 与本地一致、断网重载） |
+| `electron tests/mobile.cjs` | **99 项通过 / 0 失败**（390×844：窄屏布局、AI 双按钮并排「AI检测 / 手动升级」+ 新状态行、性能胶囊在飞船列、出发采矿完整可见、手动升级弹窗、底栏 4 按钮并排触控约 45 CSS px、太空背景弹窗在屏内 + 两卡预览非空 + 点「深空星海」切换、飞行中切换深空星海（`12b_mobile_flying_starfield.png`）、触控尺寸、触屏三键、3★ 结算、8 格统计、排行榜、分享弹窗、刷新存档、v3.1 N1 章节目标行「第1章·试飞日」、cache-25 / ≥24 条离线重载含 shipImgData.js / 离线动态太空背景就绪 / 断网切换深空星海），控制台 0 报错 |
+| `electron tests/online.cjs` | **32 项通过 / 0 失败**（线上 v2.4.0、限时表、自动矿区、v2.4.6 着陆区统一 190px / 重力 130→194 / 陨石 9 档、1~9 档飞行精灵就绪 + flightBox 252×322、v2.4.8 SpaceBg 就绪 station-earth、v2.4.9 双主题 + 弹窗点「深空星海」切换就绪并记住 + 切回默认 + 断网重载后切换成功、v3.0.1「AI检测」标签 + 状态行 + 无确认弹窗 + `detectAndUpgrade` + 飞行高度倍率 Lv.2 1.3× / Lv.9 3.4×、74 条文案、SW `lunar-v2-cache-25` 含 starBg.js / shipImgData.js、手动升级弹窗 / 出发采矿 168px、线上 main.js 与本地一致、断网重载） |
 | exe 启动实测 | `dist_v2.4.0\...\登陆月球.exe` 启动 9 秒未退出、响应正常、标题「登陆月球 · 月面采矿养成」、无 `load-error.log` |
 
 ## 工程结构
@@ -139,7 +142,7 @@
 │  ├─ index.html          # 竖屏舞台 + 船坞（左列飞船+性能 / 右列舰名与下一档 / AI 双按钮 / 补给站卡）/ 结算 / 排行榜 + 首航礼 / 改名 / 手动升级 / 分享 / 补给舱弹窗 + 太空背景选择弹窗 + 手机三键栏 + 调试台
 │  ├─ style.css           # v2.4 新界面样式 + v2.4.3 船坞界面重构（飞船卡 grid / 双按钮 / 部件弹窗 / 弹窗放大 / 出发采矿 168px / 窄屏适配）+ v2.4.9 太空背景弹窗与卡片样式 / 手机底栏 4 按钮放大
 │  ├─ manifest.webmanifest # PWA 应用清单
-│  ├─ sw.js               # Service Worker（cache-first，lunar-v2-cache-24，24 条资源）
+│  ├─ sw.js               # Service Worker（cache-first，lunar-v2-cache-25，24 条资源）
 │  ├─ icons/              # 应用图标
 │  └─ src/
 │     ├─ config.js        # 全局配置 v2.4.0（与 config/game.json 一致，含限时表 / 自动矿区 / v2.4.6 分级重力 gravityByTier / 陨石 9 档 byTier / 六部件 / 维修 / 五星 / 补给站 / AI / 198 条解压文案）
@@ -161,9 +164,9 @@
 ├─ config/game.json       # 外置配置（v2.4.0）
 ├─ electron/main.cjs      # Electron 壳（窗口、F11、GPU 开关、preload、分享图片保存 IPC）
 ├─ electron/preload.cjs   # 暴露 window.LunarDesktop（isDesktop / saveShareImage / openShareFolder）
-├─ tests/smoke.cjs        # 无头逻辑测试（2327 条断言）
+├─ tests/smoke.cjs        # 无头逻辑测试（2377 条断言）
 ├─ tests/shot.cjs         # 桌面离屏渲染验证（184 项 + 桌面截图）
-├─ tests/mobile.cjs       # 手机触屏 + PWA 验证（98 项 + 手机截图）
+├─ tests/mobile.cjs       # 手机触屏 + PWA 验证（99 项 + 手机截图）
 ├─ tests/online.cjs       # 线上地址实测（32 项 + 16_github_pages_online.png）
 ├─ tools/pack.cjs         # Windows 打包脚本
 ├─ tools/serve.cjs        # 本地静态服务器（0.0.0.0:8080）
@@ -198,7 +201,7 @@
 1. **离线 AI ≠ 联网大模型**：AI 升级助手不联网、无 API Key、零 Token；分享弹窗的「AI 写一句」目前是 74 条预设文案，`ShareCopy.generate()` 已留异步接口供后期接入在线 AI。
 2. **排行榜与分享奖励只在本机**：不做云同步与防作弊，换设备 / 清站点数据即清空；分享奖励按「分享动作完成（系统分享完成 / 图片保存成功）」发放，单机无法校验是否真的发出；因为不限次数，养成节奏会明显变快（可在 `config/game.json → supply` 调区间与概率）。
 3. **二期「好友加急补给」未上线**：需要轻量云端（Worker/KV 或 Supabase），界面暂不显示相关入口；方案 M5 延伸建议（A1 新手引导 / A2 落点预测 / A5 失败保护 / A7 离下一档差什么）保留为 v2.4.1 可选。
-4. **老用户首次刷新可能仍是旧版**：再刷新一次即切到最新版（缓存 `lunar-v2-cache-24`）。
+4. **老用户首次刷新可能仍是旧版**：再刷新一次即切到最新版（缓存 `lunar-v2-cache-25`）。
 5. **手机版没有重开按钮**（确认口径）；电脑 `R` 重开不扣费不计成绩。
 6. **陨石公平性**：仅保证生成时避开飞船预测落点，不保证完全不砸中。
 7. **exe**：9 秒启动实测 + 离屏渲染测试；未做长时间挂机 / 多分辨率真机测试。

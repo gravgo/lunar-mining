@@ -896,6 +896,128 @@
       "nearMissOrePer": 0
     }
   },
+  "story": {
+    "enabled": true,
+    "chapters": [
+      {
+        "id": "ch1",
+        "zone": "calm",
+        "order": 1,
+        "name": "试飞日",
+        "client": "公司账本",
+        "brief": "先把这艘旧船在开阔平原上落稳。",
+        "risk": "陨石稀少，注意垂直速度",
+        "goal": {
+          "type": "stars",
+          "stars": 3,
+          "count": 1
+        },
+        "unlock": {
+          "type": "stars",
+          "stars": 3,
+          "runs": 1
+        },
+        "quips": {
+          "perfect": "站里的灯，又亮了一盏。",
+          "steady": "稳稳放下，老机师的样子。",
+          "shaky": "落是落下了，下次再轻一点。"
+        }
+      },
+      {
+        "id": "ch2",
+        "zone": "hills",
+        "order": 2,
+        "name": "第一桶矿",
+        "client": "老矿主",
+        "brief": "丘陵坑洼里挑落点，换第一批设备。",
+        "risk": "台面宽窄不一，看好偏差",
+        "goal": {
+          "type": "richPlatform",
+          "stars": 3,
+          "count": 1
+        },
+        "unlock": {
+          "type": "stars",
+          "stars": 3
+        },
+        "quips": {
+          "perfect": "这一矿，够换台新设备了。",
+          "steady": "富矿落得稳，下次还找你。",
+          "shaky": "样本差点撒在坑边。"
+        }
+      },
+      {
+        "id": "ch3",
+        "zone": "storm",
+        "order": 3,
+        "name": "裂谷里的零件",
+        "client": "勘探队",
+        "brief": "月核零件在裂谷深处，穿过去要无伤。",
+        "risk": "碎屑带密集，注意躲避",
+        "goal": {
+          "type": "flawless",
+          "stars": 3,
+          "count": 1
+        },
+        "unlock": {
+          "type": "stars",
+          "stars": 4
+        },
+        "quips": {
+          "perfect": "毫发无损，零件到手。",
+          "steady": "穿过来了，船身还算齐整。",
+          "shaky": "擦着碎屑带过来的，下次看路。"
+        }
+      },
+      {
+        "id": "ch4",
+        "zone": "rain",
+        "order": 4,
+        "name": "货运航线",
+        "client": "货运站",
+        "brief": "固定货运单，残油与偏差都要交代。",
+        "risk": "矿脉密集，油料紧张",
+        "goal": {
+          "type": "fuelSaver",
+          "stars": 3,
+          "count": 1
+        },
+        "unlock": {
+          "type": "stars",
+          "stars": 4
+        },
+        "quips": {
+          "perfect": "这趟油钱省下来了。",
+          "steady": "货送到，余油还够回程。",
+          "shaky": "油料用得有点紧，下次早减速。"
+        }
+      },
+      {
+        "id": "ch5",
+        "zone": "south",
+        "order": 5,
+        "name": "最后一次试飞",
+        "client": "公司董事会",
+        "brief": "南极试炼，证明船队能独立跑这条线。",
+        "risk": "陨石最密、下落最快",
+        "goal": {
+          "type": "stars",
+          "stars": 3,
+          "count": 1
+        },
+        "unlock": {
+          "type": "stars",
+          "stars": 4,
+          "final": true
+        },
+        "quips": {
+          "perfect": "南极落稳了，航线打通。",
+          "steady": "试炼通过，船队可以独立跑线。",
+          "shaky": "勉强过关，这趟不轻松。"
+        }
+      }
+    ]
+  },
   "supply": {
     "enabled": true,
     "oreMin": 2,

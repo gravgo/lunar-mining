@@ -685,6 +685,31 @@
     var tier = progress.shipTier();
     // v2.4.6：着陆区统一 190px，难度看两行——本档重力（随等级递增）与限时；目标行同时给出本档重力
     zl.textContent = "当前目标：Lv." + tier + " " + (z.name || "") + " · 重力 " + progress.gravityForTier(tier) + " px/s² · 限时 " + progress.timeLimit() + "s";
+    updateChapterLine();
+  }
+
+  // v3.1 N1：船坞章节目标行（章节名 + 委托人诉求 + 目标 + 风险）
+  function updateChapterLine() {
+    var el = $("chapter-line");
+    if (!el) return;
+    if (!progress.storyEnabled()) { el.classList.add("hidden"); el.innerHTML = ""; return; }
+    var ch = progress.currentChapter();
+    if (!ch) { el.classList.add("hidden"); el.innerHTML = ""; return; }
+    var goalTxt = goalText(ch.goal);
+    el.classList.remove("hidden");
+    el.innerHTML = "第" + ch.order + "章 · " + esc(ch.name) + "｜" + esc(ch.client) + "：" + esc(ch.brief) +
+      "　本章目标：" + esc(goalTxt) + "　风险：" + esc(ch.risk);
+  }
+
+  function goalText(goal) {
+    if (!goal) return "落稳飞船";
+    var star = "≥" + (goal.stars || 3) + "★";
+    switch (goal.type) {
+      case "richPlatform": return "落高产台 " + star;
+      case "flawless": return "无伤落地 " + star;
+      case "fuelSaver": return "省油落地 " + star;
+      default: return star + " 着陆";
+    }
   }
 
   function syncPartsPanel() {
@@ -1697,6 +1722,25 @@
       } else {
         hlEl.classList.add("hidden");
         hlEl.innerHTML = "";
+      }
+    }
+
+    // v3.1 N1：章节评语块（章节名 + 任务完成标记 + 评语 + 下一章解锁提示）
+    var chEl = $("result-chapter");
+    if (chEl) {
+      var ch = r.chapter;
+      if (ch && cfg.story && cfg.story.enabled !== false) {
+        var tag = ch.goalDone ? "✅ 本章目标达成" : "◻ 本章目标未达成";
+        var html = '<span class="ch-label">第' + ch.order + "章 · " + esc(ch.name) + "</span>";
+        html += '<span class="ch-tag">' + esc(tag) + "</span>";
+        if (ch.message) html += '<span class="ch-quip">「' + esc(ch.message) + "」</span>";
+        if (ch.unlockedNext) html += '<span class="ch-next">→ 下一章已解锁</span>';
+        else if (ch.completed) html += '<span class="ch-next">本章已完成</span>';
+        chEl.classList.remove("hidden");
+        chEl.innerHTML = html;
+      } else {
+        chEl.classList.add("hidden");
+        chEl.innerHTML = "";
       }
     }
 

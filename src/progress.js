@@ -39,7 +39,21 @@
       shipName: "",
       supply: this._supplyDefaults(),
       shareStats: { shares: 0, boxes: 0 },
-      failLog: [] // v3.0.1：最近失败记录（最多 12 条，供 AI 检测按失误原因对症推荐）
+      failLog: [], // v3.0.1：最近失败记录（最多 12 条，供 AI 检测按失误原因对症推荐）
+      chapter: this._chapterDefaults() // v3.1 N1：五章任务链进度
+    };
+  };
+
+  // v3.1 N1：章节进度默认结构（数组长度随配置章数，默认 5）
+  Progress.prototype._chapterDefaults = function () {
+    var n = (this.cfg.story && this.cfg.story.chapters) ? this.cfg.story.chapters.length : 5;
+    n = Math.max(1, Math.floor(n) || 5);
+    return {
+      current: 0,
+      done: new Array(n).fill(false),
+      stars: new Array(n).fill(0),
+      missions: new Array(n).fill(0),
+      firstClear: new Array(n).fill(false)
     };
   };
 
@@ -126,6 +140,32 @@
       }
       out.failLog = fl.slice(-FAIL_LOG_MAX);
     }
+    // v3.1 N1：章节进度迁移（旧档缺字段补默认；非法值重建；current 钳位）
+    out.chapter = this._sanitizeChapter(raw.chapter, d.chapter);
+    return out;
+  };
+
+  Progress.prototype._sanitizeChapter = function (raw, dft) {
+    var d = dft || this._chapterDefaults(), n = d.done.length;
+    if (!raw || typeof raw !== "object") return d;
+    var arr = function (key, fill) {
+      var a = new Array(n).fill(fill);
+      if (Array.isArray(raw[key])) {
+        for (var i = 0; i < n; i++) {
+          var v = raw[key][i];
+          if (typeof v === "number" && isFinite(v)) a[i] = Math.max(0, Math.floor(v));
+          else if (typeof v === "boolean") a[i] = v;
+        }
+      }
+      return a;
+    };
+    var out = {
+      current: clampInt(raw.current, 0, n - 1),
+      done: arr("done", false).map(Boolean),
+      stars: arr("stars", 0),
+      missions: arr("missions", 0),
+      firstClear: arr("firstClear", false).map(Boolean)
+    };
     return out;
   };
 
@@ -419,8 +459,126 @@
     }
     this.state.runs += 1;
     result.rewards = rw;
+    // v3.1 N1：章节任务判定与进度推进（开关关闭则不写入）
+    result.chapter = this.applyChapterProgress(result);
     this.save();
     return rw;
+  };
+
+  // ================= v3.1 N1 章节任务链 =================
+
+  Progress.prototype.storyEnabled = function () {
+    return !!(this.cfg.story && this.cfg.story.enabled !== false && (this.cfg.story.chapters || []).length);
+  };
+
+  Progress.prototype.chapterList = function () {
+    var self = this, ch = this.cfg.story && this.cfg.story.chapters || [];
+    var st = this.state.chapter || this._chapterDefaults();
+    return ch.map(function (c, i) {
+      return self._chapterItem(c, i, st);
+    });
+  };
+
+  Progress.prototype._chapterItem = function (c, i, st) {
+    st = st || this.state.chapter || this._chapterDefaults();
+    var unlocked = this.isChapterUnlocked(i, st);
+    var goalDone = st.missions[i] >= ((c.goal && c.goal.count) || 1);
+    return {
+      id: c.id, zone: c.zone, order: c.order, name: c.name, client: c.client,
+      brief: c.brief, risk: c.risk, goal: c.goal, unlock: c.unlock,
+      index: i, unlocked: unlocked, done: !!st.done[i],
+      stars: st.stars[i] || 0, missions: st.missions[i] || 0,
+      goalDone: goalDone, firstClear: !!st.firstClear[i],
+      final: !!(c.unlock && c.unlock.final)
+    };
+  };
+
+  Progress.prototype.currentChapter = function () {
+    var list = this.chapterList();
+    if (!list.length) return null;
+    var idx = Math.min(this.state.chapter ? this.state.chapter.current : 0, list.length - 1);
+    // 已通关当前章则推进到下一个未完成章
+    while (idx < list.length - 1 && list[idx].done) idx += 1;
+    return list[idx];
+  };
+
+  Progress.prototype.isChapterUnlocked = function (index, st) {
+    st = st || this.state.chapter || this._chapterDefaults();
+    if (index <= 0) return true;
+    return !!st.done[index - 1];
+  };
+
+  // 判定本章目标是否达成（读 result）
+  Progress.prototype._goalMet = function (goal, result) {
+    if (!result.success) return false;
+    var stars = result.stars || 0;
+    var need = (goal && goal.stars) || 3;
+    if (stars < need) return false;
+    switch (goal.type) {
+      case "richPlatform":
+        return !!(result.targetPlatform && result.targetPlatform.kind === "rich");
+      case "flawless":
+        return !!(result.highlights && result.highlights.flawless);
+      case "fuelSaver":
+        return !!(result.highlights && result.highlights.fuelSaver);
+      case "stars":
+      default:
+        return true;
+    }
+  };
+
+  Progress.prototype.applyChapterProgress = function (result) {
+    if (!this.storyEnabled()) return null;
+    var ch = this.cfg.story.chapters, st = this.state.chapter;
+    var idx = Math.min(st.current, ch.length - 1);
+    var cfg = ch[idx];
+    if (!cfg) return null;
+    var item = this._chapterItem(cfg, idx, st);
+    var goalDone = this._goalMet(cfg.goal, result);
+    var unlockedNext = false, completed = false;
+
+    if (result.success) {
+      // 仅目标达标的局才计入章节星级 / 任务次数，避免非目标局抬高通关门槛
+      if (goalDone) {
+        if ((result.stars || 0) > st.stars[idx]) st.stars[idx] = result.stars || 0;
+        st.missions[idx] = Math.max(st.missions[idx] || 0, (cfg.goal.count || 1));
+      }
+      // 通关条件：目标达标 且 累计星级 / 成功局数满足 unlock
+      var u = cfg.unlock || {};
+      var starOk = st.stars[idx] >= (u.stars || 0);
+      var runsOk = !u.runs || (st.missions[idx] >= 1);
+      if (!st.done[idx] && goalDone && starOk && runsOk) {
+        st.done[idx] = true;
+        st.firstClear[idx] = true;
+        completed = true;
+        if (idx < ch.length - 1) { st.current = idx + 1; unlockedNext = true; }
+      } else if (st.done[idx]) {
+        completed = true;
+      }
+    }
+
+    var quip = this._chapterQuip(cfg, result, goalDone);
+    return {
+      index: idx, order: cfg.order, id: cfg.id, name: cfg.name, zone: cfg.zone,
+      goalDone: goalDone, completed: completed, unlockedNext: unlockedNext,
+      stars: st.stars[idx], missions: st.missions[idx],
+      message: quip
+    };
+  };
+
+  Progress.prototype._chapterQuip = function (cfg, result, goalDone) {
+    var q = cfg.quips || {};
+    if (!result.success) return q.shaky || "";
+    var stars = result.stars || 0;
+    var hl = result.highlights || {};
+    if (stars >= 5 && hl.flawless) return q.perfect || "";
+    if (stars >= 4) return q.steady || "";
+    return q.shaky || "";
+  };
+
+  Progress.prototype.chapterProgress = function (index) {
+    var list = this.chapterList();
+    return list[index] || null;
   };
 
   // ================= v2.4 月面补给站（原创分享玩法） =================
