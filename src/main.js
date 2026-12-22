@@ -500,6 +500,15 @@
       var arr = TIER_FLOAT_TAGS[ti.tier] || [];
       var th = '<button id="btn-cer-replay" class="ship-tag-btn" type="button" title="回看新舰首航礼">🎬 回看首航礼</button>';
       for (var i = 0; i < arr.length; i++) th += '<span class="ship-tag">' + esc(arr[i]) + "</span>";
+      // v3.1 N3：职业倾向标签 + 洗点入口
+      if (progress.careerEnabled()) {
+        var cs = progress.careerSummary();
+        var cIcon = cs.hybrid ? "⚖" : (cs.line === "steady" ? "🛰" : cs.line === "rich" ? "⛏" : "🚀");
+        th += '<span class="ship-tag career-tag" title="改装方向倾向">' + cIcon + " " + esc(cs.label) + "</span>";
+        var resetCost = (cfg.career.reset && cfg.career.reset.oreCost) || 30;
+        var resetDisabled = progress.state.ore < resetCost ? " disabled" : "";
+        th += '<button id="btn-career-reset" class="ship-tag-btn" type="button" title="清空改装方向倾向（部件等级保留）">🔄 洗点（' + resetCost + " 矿）</button>";
+      }
       tags.innerHTML = th;
     }
     var tierNext = $("ship-tier-next");
@@ -1750,6 +1759,12 @@
         if (ch.message) html += '<span class="ch-quip">「' + esc(ch.message) + "」</span>";
         if (ch.unlockedNext) html += '<span class="ch-next">→ 下一章已解锁</span>';
         else if (ch.completed) html += '<span class="ch-next">本章已完成</span>';
+        // v3.1 N3：终章结局分支（首通锁定，回看不改写）
+        var ending = r.career && r.career.ending;
+        if (!ending) { var cs0 = progress.careerSummary(); ending = cs0.ending; }
+        if (ending && ending.text) {
+          html += '<span class="ch-ending">🏁 ' + esc(ending.text) + "</span>";
+        }
         chEl.classList.remove("hidden");
         chEl.innerHTML = html;
       } else {
@@ -2084,6 +2099,23 @@
   // 船坞：改名 / 回看首航礼 / 分享飞船
   if ($("btn-rename")) $("btn-rename").addEventListener("click", function () { openRename(); });
   if ($("ship-float-tags")) $("ship-float-tags").addEventListener("click", function (e) {
+    var resetBtn = e.target && e.target.closest ? e.target.closest("#btn-career-reset") : null;
+    if (resetBtn) {
+      if (game.isRunning()) return;
+      if (resetBtn.disabled) return;
+      var cost = (cfg.career.reset && cfg.career.reset.oreCost) || 30;
+      if (progress.state.ore < cost) { toast("矿石不足，无法洗点", "bad"); return; }
+      if (!resetBtn.classList.contains("armed")) {
+        resetBtn.classList.add("armed");
+        resetBtn.textContent = "再点一次确认洗点";
+        toast("清空改装方向倾向，部件等级保留，再点一次确认", "bad");
+        return;
+      }
+      var r = progress.resetCareer();
+      if (r.ok) { toast("倾向已洗点，回到混合新手", "good"); renderHangar(); }
+      else toast("洗点失败", "bad");
+      return;
+    }
     var b = e.target && e.target.closest ? e.target.closest("#btn-cer-replay") : null;
     if (!b) return;
     sound.ensure(); sound.blip();

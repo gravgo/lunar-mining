@@ -1157,6 +1157,70 @@
       "fuel": "余油见底，别把油烧在半空。"
     }
   },
+  "career": {
+    "enabled": true,
+    "lines": {
+      "steady": {
+        "name": "老机长",
+        "alias": "稳准",
+        "parts": [
+          "gear",
+          "stabilizer"
+        ],
+        "desc": "求稳的安全手册派",
+        "ending": "你把每一次落地都写成了安全手册，船队在你的手里稳如磐石。"
+      },
+      "rich": {
+        "name": "拓矿者",
+        "alias": "高产",
+        "parts": [
+          "drill",
+          "tank"
+        ],
+        "desc": "险中求富的矿主派",
+        "ending": "你敢挑最厚的矿脉，船肚里的矿石替船队撑起了整条航线。"
+      },
+      "agile": {
+        "name": "尖兵",
+        "alias": "机动",
+        "parts": [
+          "engine",
+          "rcs"
+        ],
+        "desc": "穿带最快的灵活派",
+        "ending": "碎屑带追不上你的尾焰，船队最灵的那艘，是你飞出来的。"
+      }
+    },
+    "partWeight": 1,
+    "label": {
+      "minLead": 2,
+      "minSum": 4,
+      "hybridName": "混合新手",
+      "labelChapter": 4
+    },
+    "bonus": {
+      "richPlatform": {
+        "rich": 2
+      },
+      "flawless": {
+        "agile": 2
+      },
+      "fuelSaver": {
+        "steady": 2
+      },
+      "fast": {
+        "agile": 2
+      },
+      "fuelLeft": {
+        "steady": 2
+      }
+    },
+    "reset": {
+      "oreCost": 30,
+      "label": "洗点"
+    },
+    "endingHybrid": "航线打通了，你还没定下自己的行当——再飞几局，找找手感。"
+  },
   "supply": {
     "enabled": true,
     "oreMin": 2,

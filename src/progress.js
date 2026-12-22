@@ -40,8 +40,14 @@
       supply: this._supplyDefaults(),
       shareStats: { shares: 0, boxes: 0 },
       failLog: [], // v3.0.1：最近失败记录（最多 12 条，供 AI 检测按失误原因对症推荐）
-      chapter: this._chapterDefaults() // v3.1 N1：五章任务链进度
+      chapter: this._chapterDefaults(), // v3.1 N1：五章任务链进度
+      career: this._careerDefaults() // v3.1 N3：三职业倾向 / 结局记录
     };
+  };
+
+  // v3.1 N3：职业倾向默认结构
+  Progress.prototype._careerDefaults = function () {
+    return { lean: { steady: 0, rich: 0, agile: 0 }, ending: null, reset: false };
   };
 
   // v3.1 N1：章节进度默认结构（数组长度随配置章数，默认 5）
@@ -142,7 +148,26 @@
     }
     // v3.1 N1：章节进度迁移（旧档缺字段补默认；非法值重建；current 钳位）
     out.chapter = this._sanitizeChapter(raw.chapter, d.chapter);
+    // v3.1 N3：职业倾向 / 结局迁移
+    out.career = this._sanitizeCareer(raw.career, d.career);
     return out;
+  };
+
+  Progress.prototype._sanitizeCareer = function (raw, dft) {
+    var d = dft || this._careerDefaults();
+    if (!raw || typeof raw !== "object") return d;
+    var lean = { steady: 0, rich: 0, agile: 0 };
+    if (raw.lean && typeof raw.lean === "object") {
+      ["steady", "rich", "agile"].forEach(function (k) {
+        var v = Math.floor(Number(raw.lean[k]) || 0);
+        lean[k] = Math.max(0, v);
+      });
+    }
+    var ending = null;
+    if (raw.ending && typeof raw.ending === "object" && raw.ending.line) {
+      ending = { line: String(raw.ending.line), text: String(raw.ending.text || ""), clearedAt: clampInt(raw.ending.clearedAt, 0, 99) };
+    }
+    return { lean: lean, ending: ending, reset: !!raw.reset };
   };
 
   Progress.prototype._sanitizeChapter = function (raw, dft) {
@@ -313,8 +338,33 @@
     this.state.ore -= info.next.ore;
     this.state.parts -= info.next.parts;
     this.state.levels[id] = info.level + 1;
+    this._addLean(id);
     this.save();
     return { ok: true, id: id, level: info.level + 1, cost: info.next };
+  };
+
+  // v3.1 N3：部件 → 职业线映射；返回所属线 id（无映射返回 null）
+  Progress.prototype._partLine = function (partId) {
+    var c = this.cfg.career;
+    if (!c || !c.enabled) return null;
+    var lines = c.lines || {};
+    var keys = Object.keys(lines);
+    for (var i = 0; i < keys.length; i++) {
+      var parts = lines[keys[i]].parts || [];
+      if (parts.indexOf(partId) >= 0) return keys[i];
+    }
+    return null;
+  };
+
+  // 升级成功后给所属线加倾向（历史投入模型）
+  Progress.prototype._addLean = function (partId) {
+    if (!this.careerEnabled()) return;
+    var line = this._partLine(partId);
+    if (!line) return;
+    var w = (this.cfg.career.partWeight != null) ? this.cfg.career.partWeight : 1;
+    if (!this.state.career) this.state.career = this._careerDefaults();
+    this.state.career.lean[line] = (this.state.career.lean[line] || 0) + w;
+    this.state.career.reset = false;
   };
 
   // 钻探机零件加成：Lv.4/6/8 各 +1，Lv.9 再 +2（共 +5）
@@ -461,6 +511,9 @@
     result.rewards = rw;
     // v3.1 N1：章节任务判定与进度推进（开关关闭则不写入）
     result.chapter = this.applyChapterProgress(result);
+    // v3.1 N3：职业倾向加权入账 + 终章结局锁定
+    result.career = this.applyCareerOnResult(result, rw);
+    this.recordEnding(result, result.chapter);
     this.save();
     return rw;
   };
@@ -500,6 +553,14 @@
     var idx = Math.min(this.state.chapter ? this.state.chapter.current : 0, list.length - 1);
     // 已通关当前章则推进到下一个未完成章
     while (idx < list.length - 1 && list[idx].done) idx += 1;
+    return list[idx];
+  };
+
+  // v3.1 N3：读取存档当前章（不自动跳过已完成章），供标签 / 结局按章节节奏判定
+  Progress.prototype._currentStoredChapter = function () {
+    var list = this.chapterList();
+    if (!list.length) return null;
+    var idx = Math.min(this.state.chapter ? this.state.chapter.current : 0, list.length - 1);
     return list[idx];
   };
 
@@ -650,6 +711,118 @@
   Progress.prototype.chapterProgress = function (index) {
     var list = this.chapterList();
     return list[index] || null;
+  };
+
+  // ================= v3.1 N3 职业倾向 / 标签 / 加权 / 洗点 / 结局 =================
+
+  Progress.prototype.careerEnabled = function () {
+    return !!(this.cfg.career && this.cfg.career.enabled !== false && this.storyEnabled());
+  };
+
+  // 读取三线历史投入倾向（旧档按等级基线补累计）
+  Progress.prototype.leanValues = function () {
+    var c = this.cfg.career;
+    var d = { steady: 0, rich: 0, agile: 0 };
+    if (!this.careerEnabled()) return d;
+    var saved = (this.state.career && this.state.career.lean) || {};
+    var w = (c.partWeight != null) ? c.partWeight : 1;
+    var self = this;
+    Object.keys(d).forEach(function (k) {
+      if (typeof saved[k] === "number" && isFinite(saved[k])) { d[k] = Math.max(0, Math.floor(saved[k])); return; }
+      // 旧档补累计：线内部件 (level − 1) × 权重
+      var parts = (c.lines[k] && c.lines[k].parts) || [];
+      var acc = 0;
+      parts.forEach(function (p) { acc += Math.max(0, self.partLevel(p) - 1); });
+      d[k] = acc * w;
+    });
+    return d;
+  };
+
+  // 标签判定：混合新手 / 老机长 / 拓矿者 / 尖兵；前 labelChapter 章强制混合
+  Progress.prototype.careerLabel = function () {
+    if (!this.careerEnabled()) return { line: null, name: "", hybrid: true };
+    var c = this.cfg.career, lb = c.label || {};
+    var lean = this.leanValues();
+    var keys = Object.keys(lean);
+    var leader = keys[0], second = keys[1];
+    keys.forEach(function (k) {
+      if (lean[k] > lean[leader]) { second = leader; leader = k; }
+      else if (k !== leader) second = k;
+    });
+    var minLead = lb.minLead != null ? lb.minLead : 2;
+    var minSum = lb.minSum != null ? lb.minSum : 4;
+    var sum = lean.steady + lean.rich + lean.agile;
+    var cur = this._currentStoredChapter();
+    var order = cur ? (cur.order || 1) : 1;
+    var labelChapter = lb.labelChapter != null ? lb.labelChapter : 4;
+    if (sum < minSum || lean[leader] - lean[second] < minLead || order < labelChapter) {
+      return { line: null, name: lb.hybridName || "混合新手", hybrid: true };
+    }
+    var line = c.lines[leader] || {};
+    return { line: leader, name: line.name || leader, hybrid: false, alias: line.alias || "" };
+  };
+
+  // 本局委托 / 高光类型 → 命中线 + 固定额度（成功局入账）
+  Progress.prototype.careerBonus = function (goalType, result) {
+    if (!this.careerEnabled() || !result.success) return { line: null, ore: 0 };
+    var bonus = (this.cfg.career.bonus || {})[goalType];
+    if (!bonus) return { line: null, ore: 0 };
+    var label = this.careerLabel();
+    var keys = Object.keys(bonus);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i] === label.line) return { line: keys[i], ore: bonus[keys[i]] };
+    }
+    return { line: null, ore: 0 };
+  };
+
+  // 成功局叠小额倾向加成，写 result.career 上下文
+  Progress.prototype.applyCareerOnResult = function (result, reward) {
+    if (!this.careerEnabled() || !result.success) return null;
+    var mission = result.mission || {};
+    var type = mission.type || (result.targetPlatform && result.targetPlatform.kind === "rich" ? "richPlatform" : "stars");
+    var b = this.careerBonus(type, result);
+    if (b.ore > 0 && reward) {
+      reward.ore += b.ore;
+      reward.totalOre += b.ore;
+    }
+    var label = this.careerLabel();
+    return { label: label.name, line: label.line, bonus: b.ore, bonusLine: b.line };
+  };
+
+  // 终章通关时锁首通结局（不被后续局覆盖）
+  Progress.prototype.recordEnding = function (result, chapterCtx) {
+    if (!this.careerEnabled() || !chapterCtx) return null;
+    var cfg = this.cfg.career;
+    var isFinal = !!(this.cfg.story.chapters[chapterCtx.index] && this.cfg.story.chapters[chapterCtx.index].unlock && this.cfg.story.chapters[chapterCtx.index].unlock.final);
+    if (!isFinal || !chapterCtx.completed) return null;
+    if (this.state.career && this.state.career.ending) return this.state.career.ending; // 首通锁定
+    var label = this.careerLabel();
+    var line = label.hybrid ? "hybrid" : label.line;
+    var text = label.hybrid ? cfg.endingHybrid : (cfg.lines[label.line] && cfg.lines[label.line].ending) || cfg.endingHybrid;
+    var ending = { line: line, text: text, clearedAt: chapterCtx.index };
+    if (!this.state.career) this.state.career = this._careerDefaults();
+    this.state.career.ending = ending;
+    return ending;
+  };
+
+  // 洗点：扣矿石、清空倾向、保留部件等级 / 章节 / 结局
+  Progress.prototype.resetCareer = function () {
+    if (!this.careerEnabled()) return { ok: false, code: "disabled" };
+    var cost = (this.cfg.career.reset && this.cfg.career.reset.oreCost) || 30;
+    if (this.state.ore < cost) return { ok: false, code: "not_enough_ore", cost: cost };
+    this.state.ore -= cost;
+    if (!this.state.career) this.state.career = this._careerDefaults();
+    this.state.career.lean = { steady: 0, rich: 0, agile: 0 };
+    this.state.career.reset = true;
+    this.save();
+    return { ok: true, cost: cost };
+  };
+
+  Progress.prototype.careerSummary = function () {
+    var label = this.careerLabel();
+    var lean = this.leanValues();
+    var ending = (this.state.career && this.state.career.ending) || null;
+    return { label: label.name, line: label.line, hybrid: label.hybrid, lean: lean, ending: ending };
   };
 
   // ================= v2.4 月面补给站（原创分享玩法） =================
