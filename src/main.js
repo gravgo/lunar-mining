@@ -688,7 +688,7 @@
     updateChapterLine();
   }
 
-  // v3.1 N1：船坞章节目标行（章节名 + 委托人诉求 + 目标 + 风险）
+  // v3.1 N1/N2：船坞章节目标行（章节名 + 委托人诉求 + 委托 + 词条 + 风险）
   function updateChapterLine() {
     var el = $("chapter-line");
     if (!el) return;
@@ -696,9 +696,15 @@
     var ch = progress.currentChapter();
     if (!ch) { el.classList.add("hidden"); el.innerHTML = ""; return; }
     var goalTxt = goalText(ch.goal);
+    var missions = (ch.missions || []).map(function (m) { return m.name; }).filter(Boolean);
+    var tagPool = (ch.tags || []).filter(Boolean);
     el.classList.remove("hidden");
-    el.innerHTML = "第" + ch.order + "章 · " + esc(ch.name) + "｜" + esc(ch.client) + "：" + esc(ch.brief) +
-      "　本章目标：" + esc(goalTxt) + "　风险：" + esc(ch.risk);
+    var html = "第" + ch.order + "章 · " + esc(ch.name) + "｜" + esc(ch.client) + "：" + esc(ch.brief) +
+      "　本章目标：" + esc(goalTxt);
+    if (missions.length) html += "　委托：" + esc(missions.join(" / "));
+    if (tagPool.length) html += "　词条：" + esc(tagPool.join("、"));
+    html += "　风险：" + esc(ch.risk);
+    el.innerHTML = html;
   }
 
   function goalText(goal) {
@@ -708,6 +714,9 @@
       case "richPlatform": return "落高产台 " + star;
       case "flawless": return "无伤落地 " + star;
       case "fuelSaver": return "省油落地 " + star;
+      case "fuelLeft": return "余油 ≥" + (goal.fuelMin || 12) + "L " + star;
+      case "fast": return "快落 " + star;
+      case "final": return "试炼 " + star + " + 高光";
       default: return star + " 着陆";
     }
   }
@@ -1725,7 +1734,7 @@
       }
     }
 
-    // v3.1 N1：章节评语块（章节名 + 任务完成标记 + 评语 + 下一章解锁提示）
+    // v3.1 N1/N2：章节评语块（章节名 + 委托完成标记 + 评语 + 下一章解锁提示）
     var chEl = $("result-chapter");
     if (chEl) {
       var ch = r.chapter;
@@ -1733,6 +1742,11 @@
         var tag = ch.goalDone ? "✅ 本章目标达成" : "◻ 本章目标未达成";
         var html = '<span class="ch-label">第' + ch.order + "章 · " + esc(ch.name) + "</span>";
         html += '<span class="ch-tag">' + esc(tag) + "</span>";
+        if (ch.mission && ch.mission.name) {
+          var mTag = ch.mission.done ? "✅ 任务完成" : "◻ 任务未完成";
+          html += '<span class="ch-mission">' + esc(ch.mission.name) + " · " + esc(mTag) + "</span>";
+          if (ch.mission.tag) html += '<span class="ch-tag">' + esc(ch.mission.tag) + "</span>";
+        }
         if (ch.message) html += '<span class="ch-quip">「' + esc(ch.message) + "」</span>";
         if (ch.unlockedNext) html += '<span class="ch-next">→ 下一章已解锁</span>';
         else if (ch.completed) html += '<span class="ch-next">本章已完成</span>';

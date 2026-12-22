@@ -907,6 +907,28 @@
         "client": "公司账本",
         "brief": "先把这艘旧船在开阔平原上落稳。",
         "risk": "陨石稀少，注意垂直速度",
+        "tags": [
+          "开阔平原",
+          "微风",
+          "昼面光照"
+        ],
+        "missions": [
+          {
+            "id": "normal",
+            "type": "stars",
+            "name": "常规降落",
+            "desc": "稳稳压到 3★",
+            "stars": 3
+          },
+          {
+            "id": "reserve",
+            "type": "fuelLeft",
+            "name": "残油保底",
+            "desc": "落地余油留足",
+            "stars": 3,
+            "fuelMin": 12
+          }
+        ],
         "goal": {
           "type": "stars",
           "stars": 3,
@@ -931,6 +953,35 @@
         "client": "老矿主",
         "brief": "丘陵坑洼里挑落点，换第一批设备。",
         "risk": "台面宽窄不一，看好偏差",
+        "tags": [
+          "富矿脉",
+          "坑洼连片",
+          "碎石坡"
+        ],
+        "missions": [
+          {
+            "id": "rich",
+            "type": "richPlatform",
+            "name": "富矿采集",
+            "desc": "落到高产台，矿石翻倍",
+            "stars": 3
+          },
+          {
+            "id": "reserve",
+            "type": "fuelLeft",
+            "name": "残油保底",
+            "desc": "落地余油留足",
+            "stars": 3,
+            "fuelMin": 12
+          },
+          {
+            "id": "normal",
+            "type": "stars",
+            "name": "常规降落",
+            "desc": "稳稳压到 3★",
+            "stars": 3
+          }
+        ],
         "goal": {
           "type": "richPlatform",
           "stars": 3,
@@ -954,6 +1005,27 @@
         "client": "勘探队",
         "brief": "月核零件在裂谷深处，穿过去要无伤。",
         "risk": "碎屑带密集，注意躲避",
+        "tags": [
+          "碎屑带",
+          "裂谷阴影",
+          "气流紊乱"
+        ],
+        "missions": [
+          {
+            "id": "flawless",
+            "type": "flawless",
+            "name": "穿带无伤",
+            "desc": "全程无伤穿过碎屑带",
+            "stars": 3
+          },
+          {
+            "id": "normal",
+            "type": "stars",
+            "name": "常规降落",
+            "desc": "稳稳压到 3★",
+            "stars": 3
+          }
+        ],
         "goal": {
           "type": "flawless",
           "stars": 3,
@@ -977,6 +1049,35 @@
         "client": "货运站",
         "brief": "固定货运单，残油与偏差都要交代。",
         "risk": "矿脉密集，油料紧张",
+        "tags": [
+          "矿脉密集",
+          "侧风",
+          "低油航线"
+        ],
+        "missions": [
+          {
+            "id": "fast",
+            "type": "fast",
+            "name": "准时货运",
+            "desc": "赶在时限八成内落地",
+            "stars": 3
+          },
+          {
+            "id": "reserve",
+            "type": "fuelLeft",
+            "name": "残油保底",
+            "desc": "落地余油留足",
+            "stars": 3,
+            "fuelMin": 12
+          },
+          {
+            "id": "normal",
+            "type": "stars",
+            "name": "常规降落",
+            "desc": "稳稳压到 3★",
+            "stars": 3
+          }
+        ],
         "goal": {
           "type": "fuelSaver",
           "stars": 3,
@@ -1000,6 +1101,27 @@
         "client": "公司董事会",
         "brief": "南极试炼，证明船队能独立跑这条线。",
         "risk": "陨石最密、下落最快",
+        "tags": [
+          "南极极夜",
+          "高速下落",
+          "密集陨石"
+        ],
+        "missions": [
+          {
+            "id": "final",
+            "type": "final",
+            "name": "终局试炼",
+            "desc": "3★ 落地并留下一项高光",
+            "stars": 3
+          },
+          {
+            "id": "normal",
+            "type": "stars",
+            "name": "常规降落",
+            "desc": "稳稳压到 3★",
+            "stars": 3
+          }
+        ],
         "goal": {
           "type": "stars",
           "stars": 3,
@@ -1016,7 +1138,24 @@
           "shaky": "勉强过关，这趟不轻松。"
         }
       }
-    ]
+    ],
+    "highlightTags": {
+      "flawless": "毫发无伤",
+      "fuelSaver": "余油宽裕",
+      "fast": "赶在时限前",
+      "onTarget": "准星贴得稳",
+      "richPlatform": "这台矿脉厚",
+      "nearMiss": "擦着边过来的"
+    },
+    "failQuips": {
+      "vy": "垂直还是太急，再早一点推。",
+      "vx": "横移没收住，落地前先刹稳。",
+      "off": "落点偏了，对准台面再放下。",
+      "crash": "撞上地形了，绕开坑和山头。",
+      "meteor": "被陨石扫到，提前看预警让开。",
+      "timeout": "时间不够，路线再压短一些。",
+      "fuel": "余油见底，别把油烧在半空。"
+    }
   },
   "supply": {
     "enabled": true,

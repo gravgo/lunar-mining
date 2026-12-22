@@ -486,8 +486,9 @@
     return {
       id: c.id, zone: c.zone, order: c.order, name: c.name, client: c.client,
       brief: c.brief, risk: c.risk, goal: c.goal, unlock: c.unlock,
+      missions: c.missions || [], tags: c.tags || [],
       index: i, unlocked: unlocked, done: !!st.done[i],
-      stars: st.stars[i] || 0, missions: st.missions[i] || 0,
+      stars: st.stars[i] || 0, missionsDone: st.missions[i] || 0,
       goalDone: goalDone, firstClear: !!st.firstClear[i],
       final: !!(c.unlock && c.unlock.final)
     };
@@ -508,23 +509,99 @@
     return !!st.done[index - 1];
   };
 
-  // 判定本章目标是否达成（读 result）
+  // 判定本章目标 / 局内委托是否达成（读 result）
   Progress.prototype._goalMet = function (goal, result) {
     if (!result.success) return false;
     var stars = result.stars || 0;
     var need = (goal && goal.stars) || 3;
     if (stars < need) return false;
+    var hl = result.highlights || {};
     switch (goal.type) {
       case "richPlatform":
         return !!(result.targetPlatform && result.targetPlatform.kind === "rich");
       case "flawless":
-        return !!(result.highlights && result.highlights.flawless);
+        return !!hl.flawless;
       case "fuelSaver":
-        return !!(result.highlights && result.highlights.fuelSaver);
+        return !!hl.fuelSaver;
+      case "fuelLeft":
+        var min = (goal.fuelMin != null) ? goal.fuelMin : 12;
+        return (result.fuelLeft != null) && result.fuelLeft >= min;
+      case "fast":
+        return !!hl.fast;
+      case "final":
+        return !!(hl.flawless || hl.fuelSaver || hl.fast || hl.onTarget || hl.nearMiss > 0 ||
+          (result.targetPlatform && result.targetPlatform.kind === "rich"));
       case "stars":
       default:
         return true;
     }
+  };
+
+  // v3.1 N2：按章任务池 + seed/round 确定性抽一个局内委托（同池不连续重复）
+  Progress.prototype.pickMission = function (cfg, result) {
+    var pool = (cfg && cfg.missions) || [];
+    if (!pool.length) {
+      // 无任务池：回退 N1 章节 goal 兜底
+      var g = cfg && cfg.goal ? cfg.goal : { type: "stars", stars: 3 };
+      return { id: "goal", type: g.type, name: "章节目标", desc: "", stars: g.stars, fuelMin: g.fuelMin };
+    }
+    var seed = (result && result.seed) || 0;
+    var round = (result && result.round) || 0;
+    var order = (cfg && cfg.order) || 0;
+    var n = pool.length;
+    var idx = ((round * 7 + seed + order) % n + n) % n;
+    var m = pool[idx];
+    return { id: m.id, type: m.type, name: m.name, desc: m.desc || "", stars: m.stars, fuelMin: m.fuelMin };
+  };
+
+  // v3.1 N2：抽环境词条（纯叙事，不改物理）
+  Progress.prototype.pickTag = function (cfg, result) {
+    var pool = (cfg && cfg.tags) || [];
+    if (!pool.length) return "";
+    var seed = (result && result.seed) || 0;
+    var round = (result && result.round) || 0;
+    var order = (cfg && cfg.order) || 0;
+    var n = pool.length;
+    var idx = ((round * 13 + seed + order * 5) % n + n) % n;
+    return pool[idx];
+  };
+
+  // v3.1 N2：失败主因 → 委托人短评
+  Progress.prototype._failQuip = function (cfg, result) {
+    var fq = (this.cfg.story && this.cfg.story.failQuips) || {};
+    var reasons = (result && result.reasons) || [];
+    var join = reasons.join("、");
+    var map = [
+      ["vy", /垂直速度过大/], ["vx", /水平速度过大/],
+      ["off", /偏离目标平台/], ["crash", /落入陨石坑|撞上地形|地形/],
+      ["meteor", /被陨石击中/], ["timeout", /任务超时/], ["fuel", /燃料|余油/]
+    ];
+    for (var i = 0; i < map.length; i++) {
+      if (map[i][1].test(join)) return fq[map[i][0]] || "";
+    }
+    var q = cfg.quips || {};
+    return q.shaky || "";
+  };
+
+  // v3.1 N2：成功评语按高光组合拼接（主评语 + 高光追加，固定顺序去重）
+  Progress.prototype._composeQuip = function (cfg, result, goalDone) {
+    var q = cfg.quips || {};
+    if (!result.success) return this._failQuip(cfg, result);
+    var stars = result.stars || 0;
+    var hl = result.highlights || {};
+    var base = stars >= 5 && hl.flawless ? q.perfect : (stars >= 4 ? q.steady : q.shaky);
+    var tags = (this.cfg.story && this.cfg.story.highlightTags) || {};
+    var extra = [];
+    var push = function (key) { if (tags[key] && extra.indexOf(tags[key]) < 0) extra.push(tags[key]); };
+    if (hl.flawless) push("flawless");
+    if (hl.fuelSaver) push("fuelSaver");
+    if (hl.fast) push("fast");
+    if (hl.onTarget) push("onTarget");
+    if (result.targetPlatform && result.targetPlatform.kind === "rich") push("richPlatform");
+    if (hl.nearMiss > 0) push("nearMiss");
+    // 最多两条追加，窄屏不溢出
+    extra = extra.slice(0, 2);
+    return extra.length ? base + " · " + extra.join("、") : base;
   };
 
   Progress.prototype.applyChapterProgress = function (result) {
@@ -535,6 +612,10 @@
     if (!cfg) return null;
     var item = this._chapterItem(cfg, idx, st);
     var goalDone = this._goalMet(cfg.goal, result);
+    // v3.1 N2：抽本局委托与环境词条，判定委托是否完成
+    var mission = this.pickMission(cfg, result);
+    var tag = this.pickTag(cfg, result);
+    var missionDone = this._goalMet(mission, result);
     var unlockedNext = false, completed = false;
 
     if (result.success) {
@@ -557,25 +638,15 @@
       }
     }
 
-    var quip = this._chapterQuip(cfg, result, goalDone);
+    var quip = this._composeQuip(cfg, result, goalDone);
     return {
       index: idx, order: cfg.order, id: cfg.id, name: cfg.name, zone: cfg.zone,
       goalDone: goalDone, completed: completed, unlockedNext: unlockedNext,
       stars: st.stars[idx], missions: st.missions[idx],
-      message: quip
+      message: quip,
+      mission: { id: mission.id, type: mission.type, name: mission.name, desc: mission.desc, tag: tag, done: missionDone }
     };
   };
-
-  Progress.prototype._chapterQuip = function (cfg, result, goalDone) {
-    var q = cfg.quips || {};
-    if (!result.success) return q.shaky || "";
-    var stars = result.stars || 0;
-    var hl = result.highlights || {};
-    if (stars >= 5 && hl.flawless) return q.perfect || "";
-    if (stars >= 4) return q.steady || "";
-    return q.shaky || "";
-  };
-
   Progress.prototype.chapterProgress = function (index) {
     var list = this.chapterList();
     return list[index] || null;
