@@ -1954,6 +1954,27 @@
       html = '<div class="rank-grid">' + cells.map(function (x) {
         return '<div class="rank-cell"><span>' + x[0] + "</span><b>" + x[1] + "</b></div>";
       }).join("") + "</div>";
+      // v3.1 P2-A：档案页内图鉴分区（平台 + 词条见过集合，纯收集不发奖）
+      if (progress.codexEnabled()) {
+        var cx = cfg.codex || {}, cc = cx.copy || {}, cod = progress.codexSummary();
+        var platRows = cod.platforms.map(function (p) {
+          var cls = p.seen ? "codex-item seen" : "codex-item locked";
+          var tag = p.seen ? "✓ " + esc(p.label) : "🔒 " + esc(p.label);
+          return '<div class="' + cls + '"><span class="codex-name">' + tag + "</span>" +
+            '<span class="codex-desc">' + esc(p.desc || "") + "</span></div>";
+        }).join("");
+        var tagChips = cod.tags.map(function (t) {
+          var cls = t.seen ? "codex-chip seen" : "codex-chip locked";
+          return '<span class="' + cls + '">' + (t.seen ? "✓ " : "🔒 ") + esc(t.text) + "</span>";
+        }).join("");
+        var platCount = (cc.count || "已收集 {got}/{total}").replace("{got}", cod.platGot).replace("{total}", cod.platTotal);
+        var tagCount = (cc.count || "已收集 {got}/{total}").replace("{got}", cod.tagGot).replace("{total}", cod.tagTotal);
+        html += '<div class="codex-block">' +
+          '<div class="codex-head"><b>' + esc(cc.title || "📖 图鉴") + "</b></div>" +
+          '<div class="codex-group"><div class="codex-group-title">' + esc(cc.platformSection || "着陆平台") + " · " + esc(platCount) + "</div><div class=\"codex-list\">" + platRows + "</div></div>" +
+          '<div class="codex-group"><div class="codex-group-title">' + esc(cc.tagSection || "环境词条") + " · " + esc(tagCount) + "</div><div class=\"codex-chips\">" + tagChips + "</div></div>" +
+        "</div>";
+      }
     } else {
       var car = leaderboard.career();
       var best = leaderboard.top(1)[0];

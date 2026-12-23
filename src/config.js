@@ -1551,6 +1551,34 @@
       "favPlatform": "最爱平台",
       "highlights": "高光累计"
     }
+  },
+  "codex": {
+    "enabled": true,
+    "platforms": [
+      {
+        "id": "main",
+        "label": "标准台",
+        "desc": "台面宽、矿量中等的常规落点"
+      },
+      {
+        "id": "rich",
+        "label": "高产台",
+        "desc": "台面窄、矿脉丰厚的险台"
+      },
+      {
+        "id": "buffer",
+        "label": "缓冲台",
+        "desc": "台面宽、矿量偏低的稳台"
+      }
+    ],
+    "copy": {
+      "title": "📖 图鉴",
+      "platformSection": "着陆平台",
+      "tagSection": "环境词条",
+      "count": "已收集 {got}/{total}",
+      "seen": "已见过",
+      "locked": "未见过"
+    }
   }
 };
 })(typeof window !== "undefined" ? window : globalThis);

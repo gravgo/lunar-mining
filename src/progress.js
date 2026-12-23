@@ -43,8 +43,14 @@
       chapter: this._chapterDefaults(), // v3.1 N1：五章任务链进度
       career: this._careerDefaults(), // v3.1 N3：三职业倾向 / 结局记录
       daily: this._dailyDefaults(), // v3.1 P7：每日挑战当日状态
-      ach: this._achDefaults() // v3.1 P7：成就解锁与累计进度
+      ach: this._achDefaults(), // v3.1 P7：成就解锁与累计进度
+      codex: this._codexDefaults() // v3.1 P2-A：平台/词条图鉴见过集合
     };
+  };
+
+  // v3.1 P2-A：图鉴默认结构
+  Progress.prototype._codexDefaults = function () {
+    return { platforms: [], tags: [] };
   };
 
   // v3.1 P7：每日挑战默认结构
@@ -165,6 +171,7 @@
     // v3.1 P7：每日挑战 / 成就迁移
     out.daily = this._sanitizeDaily(raw.daily, d.daily);
     out.ach = this._sanitizeAch(raw.ach, d.ach);
+    out.codex = this._sanitizeCodex(raw.codex, d.codex);
     return out;
   };
 
@@ -216,6 +223,28 @@
       hl.nearMiss = clampInt(raw.hl.nearMiss, 0, 1e9);
     }
     return { unlocked: unlocked, progress: progress, hl: hl };
+  };
+
+  // v3.1 P2-A：图鉴子段钳位（平台仅合法 kind；词条截断去重；旧档补空）
+  Progress.prototype._sanitizeCodex = function (raw, dft) {
+    var d = dft || this._codexDefaults();
+    var validKinds = ["main", "rich", "buffer"];
+    var platforms = [], tags = [];
+    if (raw && typeof raw === "object") {
+      if (Array.isArray(raw.platforms)) {
+        raw.platforms.forEach(function (k) {
+          k = String(k || "");
+          if (validKinds.indexOf(k) >= 0 && platforms.indexOf(k) < 0) platforms.push(k);
+        });
+      }
+      if (Array.isArray(raw.tags)) {
+        raw.tags.forEach(function (t) {
+          t = String(t || "").slice(0, 24);
+          if (t && tags.indexOf(t) < 0) tags.push(t);
+        });
+      }
+    }
+    return { platforms: platforms, tags: tags };
   };
 
   Progress.prototype._sanitizeCareer = function (raw, dft) {
@@ -593,6 +622,8 @@
     // v3.1 P7：成就判定入账（一次性小额矿石，已解锁不重复发）+ 每日挑战记录
     result.achievement = this.evaluateAchievements(result, rw);
     result.daily = this.recordDailyResult(result, undefined, result.dailyMode);
+    // v3.1 P2-A：平台/词条图鉴见过集合收集（纯记录，不发奖、不抬高经济）
+    this._collectCodex(result);
     this.recordEnding(result, result.chapter);
     this.save();
     return rw;
@@ -1277,6 +1308,62 @@
       successRate: car && car.successRate != null ? car.successRate : (runs ? successes / runs : 0),
       oreEarned: this.state.oreMined || 0,
       runs: runs
+    };
+  };
+
+  // ================= v3.1 P2-A：平台/词条图鉴 =================
+
+  Progress.prototype.codexEnabled = function () {
+    return !!(this.cfg.codex && this.cfg.codex.enabled !== false);
+  };
+
+  // 收集当局平台 kind 与词条；纯记录去重，不产生奖励
+  Progress.prototype._collectCodex = function (result) {
+    if (!this.codexEnabled() || !result) return;
+    var st = this.state.codex || this._codexDefaults();
+    var validKinds = ["main", "rich", "buffer"];
+    var pl = result.targetPlatform;
+    if (pl && pl.kind && validKinds.indexOf(pl.kind) >= 0 && st.platforms.indexOf(pl.kind) < 0) {
+      st.platforms.push(pl.kind);
+    }
+    var tag = (result.chapter && result.chapter.mission && result.chapter.mission.tag) || "";
+    tag = String(tag || "").slice(0, 24);
+    if (tag && st.tags.indexOf(tag) < 0) st.tags.push(tag);
+    this.state.codex = st;
+  };
+
+  // 词条池：汇总章节 tags 去重（与每日挑战同一汇总口径）
+  Progress.prototype._codexTagPool = function () {
+    var pool = [];
+    (this.cfg.story && this.cfg.story.chapters || []).forEach(function (ch) {
+      (ch.tags || []).forEach(function (t) {
+        t = String(t || "");
+        if (t && pool.indexOf(t) < 0) pool.push(t);
+      });
+    });
+    return pool;
+  };
+
+  // 图鉴聚合：平台清单 + 词条池，各自见过/未见过状态与计数
+  Progress.prototype.codexSummary = function () {
+    var cx = this.cfg.codex || {};
+    var st = this.state.codex || this._codexDefaults();
+    var platSeen = {}, tagSeen = {};
+    st.platforms.forEach(function (k) { platSeen[k] = true; });
+    st.tags.forEach(function (t) { tagSeen[t] = true; });
+    var platforms = (cx.platforms || []).map(function (p) {
+      return { id: p.id, label: p.label || p.id, desc: p.desc || "", seen: !!platSeen[p.id] };
+    });
+    var tags = this._codexTagPool().map(function (t) {
+      return { text: t, seen: !!tagSeen[t] };
+    });
+    var platGot = platforms.filter(function (p) { return p.seen; }).length;
+    var tagGot = tags.filter(function (t) { return t.seen; }).length;
+    return {
+      platforms: platforms,
+      tags: tags,
+      platGot: platGot, platTotal: platforms.length,
+      tagGot: tagGot, tagTotal: tags.length
     };
   };
 
