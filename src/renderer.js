@@ -510,7 +510,17 @@
         this.spawn(d.x + (Math.random() - 0.5) * (d.r || 30) * 2, d.y - 4, { color: "#8a867c", shape: "smoke", speed: 90, life: 0.9, gravity: -30, size: 16, drag: 1.6, angle: -Math.PI / 2 + (Math.random() - 0.5) * 1.6 });
       }
     } else if (ev.type === "meteor_dodge") {
-      if (d.nearMiss) this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - this._shipLabelUp(), "擦肩而过！", C.cyan, 30);
+      var sx = this._shipPos ? this._shipPos.x : 540, sy = this._shipPos ? this._shipPos.y : 600;
+      if (d.nearMiss) {
+        var combo = d.combo || 1;
+        var jcTag = (combo >= 2) ? " ×" + combo + " 连击" : "";
+        var jcSize = combo >= 3 ? 36 : 30;
+        var jcCol = combo >= 3 ? C.gold : C.cyan;
+        this.floatText(sx, sy - this._shipLabelUp(), "擦肩而过！" + jcTag, jcCol, jcSize);
+      }
+    } else if (ev.type === "on_target_ping") {
+      // v3.1 Juice：对准平台中心轻提示（不震动、不闪屏，reducedMotion 下仅留字）
+      this.floatText(d.x != null ? d.x : sx, (d.y != null ? d.y : sy) - this._shipLabelUp(), "🎯 对准", C.gold, 28);
     } else if (ev.type === "like_fuel") {} else if (ev.type === "like_fuel") {
       this.floatText((this._shipPos ? this._shipPos.x : 540), (this._shipPos ? this._shipPos.y : 600) - this._shipLabelUp(), "点赞助力 燃料+" + (d.fuelDelta || ""), C.green, 28);
     } else if (ev.type === "window") {

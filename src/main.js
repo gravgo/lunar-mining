@@ -8,6 +8,8 @@
   var progress = new window.Lunar.Progress(cfg, storage);
   var game = new window.Lunar.Game(cfg, progress);
   var leaderboard = new window.Lunar.Leaderboard(cfg, storage);
+  // v3.1 Track B：IAA 适配层（离线 stub 不可用；抖音构建换 tt provider）
+  var ads = window.Lunar.Ads ? window.Lunar.Ads.createAds(cfg, { root: window }) : null;
   var canvas = document.getElementById("game");
   // v2.4.9 太空背景主题（station-earth 空间站看地球 / deep-starfield 深空星海）：先读偏好，让渲染层启动时只创建所选主题（不浪费一份初始化时间）
   var BG_THEME_KEY = "lunar_mining_bg_theme_v1";
@@ -178,6 +180,15 @@
       this.tone(1568, 0.3, "sine", 0.10, 0.38);
     },
     rewardPop: function () { if (this.enabled) this.tone(880, 0.08, "triangle", 0.10, 0); },
+    // v3.1 Juice：擦肩连击（音调随连击递增）/ 对准轻提示
+    dodge: function (combo) {
+      if (!this.enabled) return; this.ensure();
+      var n = Math.max(1, combo || 1);
+      var f = 520 + 90 * Math.min(n - 1, 6);
+      this.tone(f, 0.08, "square", 0.07, 0);
+      if (n >= 3) this.tone(f * 1.25, 0.07, "triangle", 0.06, 0.05);
+    },
+    targetPing: function () { if (this.enabled) { this.ensure(); this.tone(880, 0.06, "sine", 0.06, 0); } },
 
     // ---------- v2.2 解压反馈：结算音（独立 resultGain，切屏可停） ----------
     _resultBus: function () {
@@ -1376,6 +1387,7 @@
         .replace("{miles}", s.miles || 0).replace("{ore}", s.totalOre || 0).replace("{opened}", s.opened || 0)
         .replace("{coupons}", s.coupons || 0).replace("{gifts}", s.gifts || 0).replace("{theme}", bp.themeName);
     }
+    renderSupplyAd();
   }
 
   var SUPPLY_W = 1080, SUPPLY_H = 1180, SUPPLY_GROUND = 936, SUPPLY_CX = 540;
@@ -1868,6 +1880,72 @@
       jokeSub.style.display = sub ? "" : "none";
     }
     ui.lastFun = fun ? JSON.parse(JSON.stringify(fun)) : null;
+    renderResultAdSlots(r);
+  }
+
+  // ---------- v3.1 Track B：IAA 四档激励位（离线默认关闭，入口全隐藏） ----------
+  function _adsCopy(key) { var a = (cfg.ads && cfg.ads.copy) || {}; return a[key] || ""; }
+
+  function _bindAdSlot(btn, slot, onWatched) {
+    if (!btn) return;
+    if (!progress.adsEnabled() || !ads) { btn.classList.add("hidden"); btn.onclick = null; return; }
+    var st = progress.adsSlotState(slot);
+    if (!st.available) { btn.classList.add("hidden"); btn.onclick = null; return; }
+    btn.textContent = st.label;
+    btn.classList.remove("hidden");
+    btn.disabled = false;
+    btn.onclick = function () {
+      if (!ads || typeof ads.showRewarded !== "function") { toast(_adsCopy("unavailable"), "bad"); return; }
+      btn.disabled = true;
+      ads.showRewarded(slot).then(function (res) {
+        btn.disabled = false;
+        if (res && res.watched) {
+          progress.markAdWatched(slot);
+          if (onWatched) onWatched(res);
+          toast(_adsCopy("rewarded"), "good");
+          renderResultAdSlots(ui.lastResult);
+          renderSupplyAd();
+        } else {
+          toast(res && res.reason === "cancel" ? _adsCopy("canceled") : _adsCopy("unavailable"), "bad");
+        }
+      }).catch(function () { btn.disabled = false; toast(_adsCopy("unavailable"), "bad"); });
+    };
+  }
+
+  function renderResultAdSlots(r) {
+    if (!r) return;
+    var rw = r.rewards || {};
+    _bindAdSlot($("btn-ad-double"), "doubleOre", function () {
+      var applied = progress.adRewardDoubleOre(rw.totalOre || 0);
+      if (applied > 0) { fillResBar("result"); log("广告补发：矿石 +" + applied + "（双倍矿石）"); }
+    });
+    var waiverBtn = $("btn-ad-waiver");
+    if (waiverBtn) {
+      if (!r.success && (rw.repairCost || 0) > 0) {
+        _bindAdSlot(waiverBtn, "repairWaiver", function () {
+          var refund = progress.adRepairWaiver(rw.repairPaid || 0);
+          fillResBar("result");
+          if (refund > 0) log("广告免修：返还维修费 矿石 +" + refund);
+        });
+      } else { waiverBtn.classList.add("hidden"); waiverBtn.onclick = null; }
+    }
+    var reviveBtn = $("btn-ad-revive");
+    if (reviveBtn) {
+      if (!r.success) {
+        _bindAdSlot(reviveBtn, "revive", function () {
+          var seed = r.seed != null ? r.seed : null;
+          progress.resetAdRun();
+          log("广告续命：以同种子重开本局");
+          game.startRound(seed);
+        });
+      } else { reviveBtn.classList.add("hidden"); reviveBtn.onclick = null; }
+    }
+  }
+
+  function renderSupplyAd() {
+    var btn = $("btn-supply-ad");
+    if (!btn) return;
+    _bindAdSlot(btn, "supplyExtra", function () { openSupplyFlow(); });
   }
 
   // =====================================================================
@@ -2066,8 +2144,13 @@
     } else if (ev.type === "zone_select") {
       log("选择矿区：" + d.name);
     } else if (ev.type === "meteor_spawn" || ev.type === "meteor_land" || ev.type === "meteor_dodge" || ev.type === "meteor_hit") {
-      if (ev.type === "meteor_dodge") log("躲过陨石！（本局累计 " + d.dodged + " 颗）");
+      if (ev.type === "meteor_dodge") {
+        if (!(cfg.feedback && cfg.feedback.enabled === false)) sound.dodge(d.combo || 1);
+        log("躲过陨石！（本局累计 " + d.dodged + " 颗" + ((d.combo || 1) >= 2 ? " · 擦肩 ×" + d.combo : "") + "）");
+      }
       else if (ev.type === "meteor_hit") log("被陨石击中！");
+    } else if (ev.type === "on_target_ping") {
+      if (!(cfg.feedback && cfg.feedback.enabled === false)) sound.targetPing();
     } else if (ev.type === "land") {
       if (!(cfg.feedback && cfg.feedback.enabled === false)) sound.resultSuccess(d.stars, !!(d.rewards && d.rewards.firstClear), !!(d.fun && d.fun.combo));
       else sound.land();
@@ -2099,6 +2182,7 @@
     sound.ensure();
     if (game.isRunning()) return { ok: false, code: "already_running" };
     clearAllInputs();
+    progress.resetAdRun();
     // v3.1 P7：每日挑战模式用当日固定种子与矿区；普通出发走随机种子
     var seed = null;
     if (ui.dailyMode) {

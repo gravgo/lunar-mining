@@ -39,6 +39,10 @@
     this.dailyMode = false; // v3.1 P7：显式种子开局 = 每日挑战局
     // v3.0 P0 M3：过程高光累计（局内即时数据，不写存档）
     this.highlights = { nearMiss: 0, onTarget: false, fuelSaver: false, fast: false, flawless: true, pushMs: 0, onTargetMs: 0 };
+    // v3.1 Juice：擦肩连击窗口 / 对准提示冷却（局内瞬时，不写存档）
+    this.juiceCombo = 0;
+    this.juiceLastDodge = -999;
+    this.juiceTargetPingAt = -999;
   }
 
   Game.prototype._resetInput = function () {
@@ -50,6 +54,14 @@
     this.events.push(ev);
     if (this.events.length > 200) this.events.splice(0, this.events.length - 200);
     if (typeof this.onEvent === "function") this.onEvent(ev);
+  };
+
+  // v3.1 Juice：反馈开关与配置（feedback 总开关 / juice 子开关双重守卫）
+  Game.prototype._juiceCfg = function () {
+    var fb = this.cfg.feedback || {};
+    var j = fb.juice || {};
+    var on = fb.enabled !== false && j.enabled !== false;
+    return { on: on, nearMiss: j.nearMiss || {}, onTarget: j.onTarget || {} };
   };
 
   Game.prototype.drainEvents = function () {
@@ -165,6 +177,10 @@
     this.dailyMode = (seed != null); // v3.1 P7：显式传入种子 = 每日挑战局（普通局不传 seed）
     // v3.0 P0 M3：重置过程高光
     this.highlights = { nearMiss: 0, onTarget: false, fuelSaver: false, fast: false, flawless: true, pushMs: 0, onTargetMs: 0 };
+    // v3.1 Juice：重置连击窗口与对准冷却
+    this.juiceCombo = 0;
+    this.juiceLastDodge = -999;
+    this.juiceTargetPingAt = -999;
     // v2.3：空中陨石场（每局按地形种子重建，R 重开换种子 → 换陨石序列）；v2.4.6 按飞船等级 9 档加压（难度以躲陨石为主）
     if (root.Lunar.MeteorField && cfg.meteors && cfg.meteors.enabled !== false) {
       this.meteorField = new root.Lunar.MeteorField(cfg, zone, terrain.seed, this.zoneId, tier);
@@ -481,6 +497,17 @@
         } else {
           this.highlights.onTargetMs = 0;
         }
+        // v3.1 Juice：对准平台中心且垂速可控 → 轻提示（冷却防刷屏）
+        var jc = this._juiceCfg();
+        var ot = jc.onTarget;
+        var hTol = ot.hTol != null ? ot.hTol : 26;
+        var vyMax = ot.vyMax != null ? ot.vyMax : 150;
+        var cd = ot.cooldownSec != null ? ot.cooldownSec : 1.2;
+        if (jc.on && onTarget && off <= hTol && Math.abs(this.physics.vy) <= vyMax &&
+            (this.elapsed - this.juiceTargetPingAt) >= cd) {
+          this.juiceTargetPingAt = this.elapsed;
+          this._emit("on_target_ping", { x: this.physics.x, y: this.physics.y, center: tgt.center, kind: tgt.kind, label: tgt.label });
+        }
       }
     }
 
@@ -491,9 +518,19 @@
       for (si = 0; si < mr.spawned.length; si++) this._emit("meteor_spawn", mr.spawned[si]);
       for (li = 0; li < mr.landed.length; li++) this._emit("meteor_land", mr.landed[li]);
       if (mr.dodgedEvents && mr.dodgedEvents.length) {
+        var jcD = this._juiceCfg();
+        var wSec = (jcD.nearMiss.comboWindowSec != null) ? jcD.nearMiss.comboWindowSec : 6;
         for (var di = 0; di < mr.dodgedEvents.length; di++) {
           if (hlOn && mr.dodgedEvents[di].nearMiss) this.highlights.nearMiss = this.meteorField.nearMiss;
-          this._emit("meteor_dodge", { id: mr.dodgedEvents[di].id, nearMiss: mr.dodgedEvents[di].nearMiss, dodged: this.meteorField.dodged, nearMissTotal: this.meteorField.nearMiss });
+          // v3.1 Juice：连击窗口内累加，超时重置为 1
+          if (jcD.on) {
+            if (this.elapsed - this.juiceLastDodge <= wSec) this.juiceCombo += 1;
+            else this.juiceCombo = 1;
+            this.juiceLastDodge = this.elapsed;
+          } else {
+            this.juiceCombo = 0;
+          }
+          this._emit("meteor_dodge", { id: mr.dodgedEvents[di].id, nearMiss: mr.dodgedEvents[di].nearMiss, dodged: this.meteorField.dodged, nearMissTotal: this.meteorField.nearMiss, combo: this.juiceCombo });
         }
       }
       if (mr.hit) {

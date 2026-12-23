@@ -463,6 +463,20 @@
         "puffs": 12,
         "blink": 2
       }
+    },
+    "juice": {
+      "enabled": true,
+      "nearMiss": {
+        "comboWindowSec": 6,
+        "comboTag": "连击",
+        "baseFreq": 520,
+        "freqStep": 90
+      },
+      "onTarget": {
+        "cooldownSec": 1.2,
+        "hTol": 26,
+        "vyMax": 150
+      }
     }
   },
   "zones": {
@@ -1592,6 +1606,47 @@
       "count": "已收集 {got}/{total}",
       "seen": "已见过",
       "locked": "未见过"
+    }
+  },
+  "ads": {
+    "enabled": false,
+    "provider": "auto",
+    "adUnits": {},
+    "slots": {
+      "doubleOre": {
+        "perRun": 1,
+        "perDay": 0,
+        "label": "📺 看广告 · 本局矿石翻倍",
+        "copy": "看完按本局已得矿石等额补发，不补零件"
+      },
+      "repairWaiver": {
+        "perRun": 1,
+        "perDay": 0,
+        "label": "📺 看广告 · 免修一次",
+        "copy": "看完返还本次维修费，不消耗免修券"
+      },
+      "supplyExtra": {
+        "perRun": 0,
+        "perDay": 1,
+        "label": "📺 看广告 · 补给站再开一箱",
+        "copy": "每日额外 1 箱，不占免费补给"
+      },
+      "revive": {
+        "perRun": 1,
+        "perDay": 0,
+        "label": "📺 看广告 · 续命重试本局",
+        "copy": "看完以同种子重开本局，每局限 1 次"
+      }
+    },
+    "interstitial": {
+      "minSessionSec": 30,
+      "intervalSec": 60,
+      "cooldownAfterRewardedSec": 60
+    },
+    "copy": {
+      "unavailable": "广告暂不可用",
+      "canceled": "未看完，奖励未发放",
+      "rewarded": "感谢观看，奖励已到账"
     }
   }
 };

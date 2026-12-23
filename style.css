@@ -1179,6 +1179,11 @@ html, body {
 .result-actions { flex-wrap: wrap; }
 .result-actions .share-result-btn { flex: 1 1 100%; background: linear-gradient(180deg, #9fe6ff, #4aa8ff); color: #04162e; border-color: #cdf4ff; font-weight: 900; }
 
+/* ---------- v3.1 Track B：IAA 激励位（离线默认隐藏） ---------- */
+.ad-slot-btn { flex: 1 1 100%; background: linear-gradient(180deg, #ffd98a, #f0a63a); color: #2a1602; border-color: #ffe6b0; font-weight: 900; }
+.ad-slot-btn:disabled { opacity: .55; cursor: default; }
+#btn-supply-ad { width: 100%; margin-top: 12px; }
+
 /* ---------- 通用弹窗 ---------- */
 .modal { position: absolute; inset: 0; z-index: 60; background: rgba(2, 4, 12, .82); display: flex; align-items: center; justify-content: center; pointer-events: auto; padding: 40px; backdrop-filter: blur(3px); }
 .modal.hidden { display: none !important; }

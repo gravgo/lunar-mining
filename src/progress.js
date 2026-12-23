@@ -44,8 +44,14 @@
       career: this._careerDefaults(), // v3.1 N3：三职业倾向 / 结局记录
       daily: this._dailyDefaults(), // v3.1 P7：每日挑战当日状态
       ach: this._achDefaults(), // v3.1 P7：成就解锁与累计进度
-      codex: this._codexDefaults() // v3.1 P2-A：平台/词条图鉴见过集合
+      codex: this._codexDefaults(), // v3.1 P2-A：平台/词条图鉴见过集合
+      ads: this._adsDefaults() // v3.1 Track B：广告激励限次记账（纯记录，不发奖以外的乘区）
     };
+  };
+
+  // v3.1 Track B：广告限次记账默认结构
+  Progress.prototype._adsDefaults = function () {
+    return { date: "", run: { doubleOre: 0, repairWaiver: 0, supplyExtra: 0, revive: 0 }, day: { supplyExtra: 0 } };
   };
 
   // v3.1 P2-A：图鉴默认结构
@@ -172,7 +178,22 @@
     out.daily = this._sanitizeDaily(raw.daily, d.daily);
     out.ach = this._sanitizeAch(raw.ach, d.ach);
     out.codex = this._sanitizeCodex(raw.codex, d.codex);
+    out.ads = this._sanitizeAds(raw.ads, d.ads);
     return out;
+  };
+
+  // v3.1 Track B：广告记账子段钳位（日期非法 / 跨天由 _adsRollDay 处理；计数 ≥0 整数；槽位白名单）
+  Progress.prototype._sanitizeAds = function (raw, dft) {
+    var d = dft || this._adsDefaults();
+    var slots = ["doubleOre", "repairWaiver", "supplyExtra", "revive"];
+    var run = {}, day = { supplyExtra: 0 };
+    slots.forEach(function (s) { run[s] = 0; });
+    if (raw && typeof raw === "object") {
+      if (raw.run && typeof raw.run === "object") slots.forEach(function (s) { run[s] = Math.max(0, Math.floor(Number(raw.run[s]) || 0)); });
+      if (raw.day && typeof raw.day === "object") day.supplyExtra = Math.max(0, Math.floor(Number(raw.day.supplyExtra) || 0));
+    }
+    var date = (raw && typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date)) ? raw.date : "";
+    return { date: date, run: run, day: day };
   };
 
   // v3.1 P7：每日挑战子段钳位
@@ -1443,6 +1464,78 @@
       platGot: platGot, platTotal: platforms.length,
       tagGot: tagGot, tagTotal: tags.length
     };
+  };
+
+  // ===== v3.1 Track B：IAA 限次记账与发放（纯记账 + 可选增量，不抬高星级 / 零件 / 首通 / 职业加权 / 榜分） =====
+  Progress.prototype.adsEnabled = function () {
+    return !!(this.cfg.ads && this.cfg.ads.enabled !== false);
+  };
+
+  Progress.prototype._adsRollDay = function (today) {
+    var st = this.state.ads || this._adsDefaults();
+    var day = today || this._todayStr();
+    if (st.date !== day) { st.date = day; st.day = { supplyExtra: 0 }; this.state.ads = st; }
+    return st;
+  };
+
+  Progress.prototype._adsSlotCfg = function (slot) {
+    var slots = (this.cfg.ads && this.cfg.ads.slots) || {};
+    return slots[slot] || null;
+  };
+
+  Progress.prototype.adsSlotState = function (slot, today) {
+    var base = { available: false, reason: "disabled", perRun: 0, perDay: 0, usedRun: 0, usedDay: 0, label: "", copy: "" };
+    if (!this.adsEnabled()) return base;
+    var cfgSlot = this._adsSlotCfg(slot);
+    if (!cfgSlot) { base.reason = "unknown"; return base; }
+    var st = this._adsRollDay(today);
+    var perRun = cfgSlot.perRun || 0, perDay = cfgSlot.perDay || 0;
+    var usedRun = st.run[slot] || 0, usedDay = st.day[slot] || 0;
+    var runOk = perRun === 0 || usedRun < perRun;
+    var dayOk = perDay === 0 || usedDay < perDay;
+    var avail = runOk && dayOk;
+    base.perRun = perRun; base.perDay = perDay; base.usedRun = usedRun; base.usedDay = usedDay;
+    base.label = cfgSlot.label || ""; base.copy = cfgSlot.copy || "";
+    base.available = avail;
+    base.reason = avail ? "ok" : (usedRun >= perRun ? "run_limit" : "day_limit");
+    return base;
+  };
+
+  Progress.prototype.canUseAdSlot = function (slot, today) { return this.adsSlotState(slot, today).available; };
+
+  Progress.prototype.markAdWatched = function (slot, today) {
+    if (!this.adsEnabled()) return false;
+    var st = this._adsRollDay(today);
+    if (st.run[slot] == null) st.run[slot] = 0;
+    st.run[slot] += 1;
+    if (st.day[slot] != null) st.day[slot] += 1;
+    this.state.ads = st;
+    return true;
+  };
+
+  // 新局清空 run 限次（main 开局调用）；day 计数随跨天滚动
+  Progress.prototype.resetAdRun = function () {
+    if (!this.state.ads) this.state.ads = this._adsDefaults();
+    var slots = ["doubleOre", "repairWaiver", "supplyExtra", "revive"];
+    var st = this.state.ads;
+    slots.forEach(function (s) { st.run[s] = 0; });
+  };
+
+  // 双倍矿石：按本局已得矿石等额补发（不补零件 / 首通 / 职业 / 榜分）
+  Progress.prototype.adRewardDoubleOre = function (amount) {
+    amount = Math.max(0, Math.floor(Number(amount) || 0));
+    if (amount <= 0) return 0;
+    this.state.ore += amount;
+    this.state.oreMined += amount;
+    return amount;
+  };
+
+  // 免修：返还本次已扣维修费（上限 repairPaid，不回补到超过结算前）
+  Progress.prototype.adRepairWaiver = function (repairPaid) {
+    var refund = Math.max(0, Math.floor(Number(repairPaid) || 0));
+    if (refund <= 0) return 0;
+    this.state.ore += refund;
+    return refund;
   };
 
   root.Lunar = root.Lunar || {};
