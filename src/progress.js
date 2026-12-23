@@ -55,7 +55,7 @@
 
   // v3.1 P7：每日挑战默认结构
   Progress.prototype._dailyDefaults = function () {
-    return { date: "", seed: 0, zoneId: "", platform: "main", tag: "", bestStars: 0, bestScore: 0, done: false, runs: 0 };
+    return { date: "", seed: 0, zoneId: "", platform: "main", tag: "", bestStars: 0, bestScore: 0, done: false, runs: 0, history: [] };
   };
 
   // v3.1 P7：成就默认结构
@@ -190,8 +190,40 @@
       bestStars: clampInt(raw.bestStars, 0, 5),
       bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
       done: !!raw.done,
-      runs: clampInt(raw.runs, 0, 1e9)
+      runs: clampInt(raw.runs, 0, 1e9),
+      history: this._sanitizeDailyHistory(raw.history, d.history)
     };
+  };
+
+  // v3.1 P2-B：每日榜历史钳位（按 date 校验、去重、超上限裁剪最近 N 天）
+  Progress.prototype._sanitizeDailyHistory = function (raw, dft) {
+    var maxDays = (this.cfg.daily && this.cfg.daily.board && this.cfg.daily.board.maxDays) || 30;
+    var zones = this.cfg.zones || {};
+    var plats = ["main", "rich", "buffer"];
+    var out = [], seen = {};
+    if (Array.isArray(raw)) {
+      for (var i = 0; i < raw.length; i++) {
+        var r = raw[i];
+        if (!r || typeof r !== "object") continue;
+        var date = typeof r.date === "string" ? r.date.slice(0, 10) : "";
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || seen[date]) continue;
+        if (r.zoneId && !zones[r.zoneId]) continue;
+        var rec = {
+          date: date,
+          bestStars: clampInt(r.bestStars, 0, 5),
+          bestScore: Math.max(0, Math.floor(Number(r.bestScore) || 0)),
+          runs: clampInt(r.runs, 0, 1e9),
+          zoneId: r.zoneId || "",
+          platform: plats.indexOf(r.platform) >= 0 ? r.platform : "main",
+          tag: typeof r.tag === "string" ? r.tag.slice(0, 24) : "",
+          done: !!r.done
+        };
+        seen[date] = true;
+        out.push(rec);
+      }
+    }
+    out.sort(function (a, b) { return b.date < a.date ? -1 : (b.date > a.date ? 1 : 0); });
+    return out.slice(0, maxDays);
   };
 
   // v3.1 P7：成就子段钳位（仅保留配置内合法 id）
@@ -1177,9 +1209,55 @@
         }
       }
     }
+    this._recordDailyHistory(st);
     return {
       date: st.date, seed: st.seed, zoneId: st.zoneId, platform: st.platform, tag: st.tag,
       bestStars: st.bestStars, bestScore: st.bestScore, done: st.done, runs: st.runs, rewarded: !!st._rewarded
+    };
+  };
+
+  // v3.1 P2-B：把当日最佳写回历史表（同日覆盖、按 date 去重、超上限裁剪）；纯失败日不建条
+  Progress.prototype._recordDailyHistory = function (st) {
+    if (!st || !st.date) return;
+    if (st.bestStars <= 0 && !st.done) return;
+    var hist = Array.isArray(st.history) ? st.history : [];
+    var idx = -1;
+    for (var i = 0; i < hist.length; i++) {
+      if (hist[i].date === st.date) { idx = i; break; }
+    }
+    var rec = {
+      date: st.date,
+      bestStars: clampInt(st.bestStars, 0, 5),
+      bestScore: Math.max(0, Math.floor(Number(st.bestScore) || 0)),
+      runs: clampInt(st.runs, 0, 1e9),
+      zoneId: st.zoneId || "",
+      platform: ["main", "rich", "buffer"].indexOf(st.platform) >= 0 ? st.platform : "main",
+      tag: typeof st.tag === "string" ? st.tag.slice(0, 24) : "",
+      done: !!st.done
+    };
+    if (idx >= 0) hist[idx] = rec; else hist.push(rec);
+    var maxDays = (this.cfg.daily && this.cfg.daily.board && this.cfg.daily.board.maxDays) || 30;
+    hist.sort(function (a, b) { return b.date < a.date ? -1 : (b.date > a.date ? 1 : 0); });
+    st.history = hist.slice(0, maxDays);
+  };
+
+  // v3.1 P2-B：每日榜开关（复用挑战开关）
+  Progress.prototype.dailyBoardEnabled = function () {
+    return !!(this.cfg.daily && this.cfg.daily.enabled !== false);
+  };
+
+  // v3.1 P2-B：每日榜历史只读聚合（倒序）；五星记录由 leaderboard 派生
+  Progress.prototype.dailyBoardSummary = function () {
+    var st = this.state.daily || this._dailyDefaults();
+    var hist = Array.isArray(st.history) ? st.history.slice() : [];
+    hist.sort(function (a, b) { return b.date < a.date ? -1 : (b.date > a.date ? 1 : 0); });
+    return {
+      days: hist.length,
+      history: hist,
+      today: {
+        date: st.date, bestStars: st.bestStars, bestScore: st.bestScore,
+        done: st.done, runs: st.runs, zoneId: st.zoneId, platform: st.platform, tag: st.tag
+      }
     };
   };
 

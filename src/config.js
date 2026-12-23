@@ -1439,6 +1439,20 @@
     "enabled": true,
     "seedSalt": 20261222,
     "targetStars": 3,
+    "board": {
+      "maxDays": 30,
+      "topFive": 10,
+      "copy": {
+        "tab": "每日榜",
+        "title": "📅 每日挑战纪录",
+        "fiveTitle": "⭐ 最佳五星",
+        "empty": "还没有每日挑战纪录，今天先来飞一局",
+        "fiveEmpty": "还没有 5★ 高光，稳稳落一整局试试",
+        "dayLine": "{date} · {stars} ★ · {score} 分 · {runs} 局",
+        "done": "已达标",
+        "pending": "未达标"
+      }
+    },
     "reward": {
       "enabled": true,
       "ore": 3,

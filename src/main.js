@@ -1975,6 +1975,39 @@
           '<div class="codex-group"><div class="codex-group-title">' + esc(cc.tagSection || "环境词条") + " · " + esc(tagCount) + "</div><div class=\"codex-chips\">" + tagChips + "</div></div>" +
         "</div>";
       }
+    } else if (tab === "daily-board") {
+      var dbCfg = cfg.daily && cfg.daily.board || {};
+      var dbCopy = dbCfg.copy || {};
+      var platLabel = { main: "标准台", rich: "高产台", buffer: "缓冲台" };
+      if (!progress.dailyBoardEnabled()) {
+        html = '<div class="rank-empty">每日挑战未开启</div>';
+      } else {
+        var db = progress.dailyBoardSummary();
+        var zoneName = function (zid) { return (cfg.zones && cfg.zones[zid] && cfg.zones[zid].name) || zid || "—"; };
+        var dayRows = db.history.map(function (h) {
+          var line = (dbCopy.dayLine || "{date} · {stars} ★ · {score} 分 · {runs} 局")
+            .replace("{date}", esc(h.date)).replace("{stars}", h.bestStars)
+            .replace("{score}", h.bestScore).replace("{runs}", h.runs);
+          var badge = h.done ? '<span class="db-badge done">' + esc(dbCopy.done || "已达标") + "</span>"
+                             : '<span class="db-badge pending">' + esc(dbCopy.pending || "未达标") + "</span>";
+          var combo = icon(h.zoneId) + " " + esc(zoneName(h.zoneId)) + " · " + esc(platLabel[h.platform] || h.platform) + (h.tag ? " · " + esc(h.tag) : "");
+          return '<div class="rank-row db-row"><span class="rank-main"><b>' + line + "</b><small>" + combo + "</small></span>" + badge + "</div>";
+        }).join("");
+        var dbHist = '<div class="codex-group"><div class="codex-group-title">' + esc(dbCopy.title || "📅 每日挑战纪录") + " · " + db.days + " 天</div>";
+        dbHist += dayRows ? '<div class="db-list">' + dayRows + "</div>" : '<div class="rank-empty small">' + esc(dbCopy.empty || "还没有每日挑战纪录") + "</div>";
+        dbHist += "</div>";
+        var five = leaderboard.fiveStarRecords();
+        var fiveRows = five.map(function (r, i) {
+          return '<div class="rank-row' + (i < 3 ? " top3" : "") + '">' +
+            '<span class="rank-medal ' + (i < 3 ? "m" + (i + 1) : "mn") + '">' + (i + 1) + "</span>" +
+            '<span class="rank-main"><b>' + r.score + '</b> 分<small>' + icon(r.zoneId) + ' ' + esc(r.zoneName) + ' · ' + starsTxt(r.stars) + ' · Lv.' + r.shipTier + (r.shipName ? ' ✦' + esc(r.shipName) : '') + ' · ' + Number(r.elapsed).toFixed(1) + 's · 偏差 ' + r.offset + 'px · 余油 ' + r.fuelLeft + '</small></span>' +
+            '<span class="rank-date">' + esc(fmtRankDate(r.date)) + "</span></div>";
+        }).join("");
+        var fiveBlock = '<div class="codex-group"><div class="codex-group-title">' + esc(dbCopy.fiveTitle || "⭐ 最佳五星") + "</div>";
+        fiveBlock += fiveRows ? '<div class="db-list">' + fiveRows + "</div>" : '<div class="rank-empty small">' + esc(dbCopy.fiveEmpty || "还没有 5★ 高光") + "</div>";
+        fiveBlock += "</div>";
+        html = '<div class="codex-block">' + dbHist + fiveBlock + "</div>";
+      }
     } else {
       var car = leaderboard.career();
       var best = leaderboard.top(1)[0];

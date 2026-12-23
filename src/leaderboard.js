@@ -194,6 +194,14 @@
     return clone(this.state.records.slice(0, k));
   };
 
+  // v3.1 P2-B：最佳五星记录（派生自现有总榜记录，筛 stars===5，复用 _cmp 排序，不另存快照）
+  Leaderboard.prototype.fiveStarRecords = function (n) {
+    var k = n != null ? n : (this.cfg.daily && this.cfg.daily.board && this.cfg.daily.board.topFive) || 10;
+    var five = this.state.records.filter(function (r) { return r.stars === 5; });
+    five.sort(this._cmp);
+    return clone(five.slice(0, k));
+  };
+
   Leaderboard.prototype.zoneRecords = function () {
     var order = (this.cfg && this.cfg.zoneOrder) || DEFAULT_ORDER;
     var zones = (this.cfg && this.cfg.zones) || {};
