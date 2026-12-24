@@ -11,7 +11,7 @@
 
   // 每档外观的简述与主色（用于船坞提示 / 首航礼 / 结算 / 调试台）
   var LEVELS = [
-    { tier: 1, desc: "初始登月舱：哑金蒙皮、圆润舱体、单天线", accent: "#ffd45c" },
+    { tier: 1, desc: "神羊星舰：白金舰体、盘曲羊角金环、双侧短舱蓝白等离子焰", accent: "#ffe6b8" },
     { tier: 2, desc: "金色环带、机身编号 01、喷口金边", accent: "#ffcf4a" },
     { tier: 3, desc: "副舷窗、双天线、蓝银液压缓冲杆", accent: "#8fd3ff" },
     { tier: 4, desc: "双瓣喷口、分叉蓝焰、散热鳍、侧推喷流", accent: "#5ad0ff" },
@@ -36,7 +36,7 @@
   // 飞行精灵 SVG 作为 Image 光栅化时禁止外部图片引用，图片以 base64 data URI 存于 ShipImgData（见 shipImgData.js）
   // 图框由 tools/ship_assets.cjs 按各级 alpha 轮廓自动标定。
   var RASTER_SHIPS = {
-    1: { box: { x: -3.9, y: -9.8, w: 228.2, h: 292.4 } },
+    1: { box: { x: -4.0, y: -8.0, w: 228.1, h: 292.4 } },
     2: { box: { x: -3.7, y: -12.1, w: 228.2, h: 292.4 } },
     3: { box: { x: -3.4, y: -13.0, w: 228.2, h: 292.4 } },
     4: { box: { x: -2.8, y: -10.3, w: 228.2, h: 292.4 } },

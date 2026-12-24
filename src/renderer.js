@@ -880,7 +880,7 @@
   // v2.4.11：内联 WebP 精灵的实时动态光影配置（viewBox 252×322 坐标，中心 x=110，锚点 y=279）
   // halo 呼吸光晕 / beacons 翼尖·天线信标（vx,vy,相位,颜色）/ core 聚变核心脉动 / engines 喷口辉光点 / ring 月环流光
   var RASTER_FX = [
-    { halo: { x: 110, y: 128, rx: 84, ry: 116, color: "#ffd45c" }, beacons: [[110, 14, 0, "#ff5f5f"], [34, 182, 1.2, "#ffd45c"], [186, 182, 2.1, "#ffd45c"]], core: null, engines: [[110, 238]] },
+    { halo: { x: 111.6, y: 149, rx: 99.3, ry: 162.5, color: "#bfe8ff" }, beacons: [[69.4, 33.1, 0, "#ffd45c"], [153.7, 33.1, 1.3, "#ffd45c"]], core: null, engines: [[111, 268.8, 1.25], [49.9, 267, 0.92], [170.3, 267, 0.92]], lenScale: 3.2, widthScale: 2.5 },
     { halo: { x: 110, y: 132, rx: 76, ry: 118, color: "#5ff3ff" }, beacons: [[110, 18, 0, "#ff5f5f"], [70, 150, 1.1, "#5ff3ff"], [150, 150, 2.0, "#5ff3ff"]], core: null, engines: [[110, 240]] },
     { halo: { x: 110, y: 128, rx: 96, ry: 110, color: "#8fd3ff" }, beacons: [[24, 150, 0, "#8fd3ff"], [196, 150, 1.6, "#8fd3ff"], [110, 16, 0.8, "#ff5f5f"]], core: null, engines: [[92, 226], [128, 226]] },
     { halo: { x: 110, y: 132, rx: 100, ry: 110, color: "#5ad0ff" }, beacons: [[26, 150, 0, "#ffd84a"], [194, 150, 1.5, "#ffd84a"], [110, 20, 0.7, "#ff5f5f"]], core: null, engines: [[92, 228], [128, 228]] },
@@ -1156,41 +1156,45 @@
     // 等级越高焰越长越宽：viewBox 单位 Lv.1 焰长 31 → Lv.9 71，半宽 5.2 → 10.8，再乘 S 转本地像素
     var lenBase = (26 + tv * 5) * S;
     var halfW = (4.5 + tv * 0.7) * S;
+    if (cfg && cfg.lenScale) lenBase *= cfg.lenScale;
+    if (cfg && cfg.widthScale) halfW *= cfg.widthScale;
     var flick = this.reducedMotion ? 0.1 : 0.5 * Math.sin(tt * 46) + Math.random() * 0.5;
     var len = lenBase * (0.85 + 0.15 * flick) * Math.min(1, power);
-    // 分档焰色：1 暖橙金 / 2-3 金橙 / 4-5 蓝 / 6-8 青蓝 / 9 金白蓝
+    // 分档焰色：1 冰蓝白等离子（神羊星舰）/ 2 暖橙金 / 3 金橙 / 4-5 蓝 / 6-8 青蓝 / 9 金白蓝
     var stops;
     if (tv >= 9) stops = ["rgba(255,255,255,0.96)", "rgba(255,243,168,0.92)", "rgba(159,230,255,0.72)", "rgba(63,123,255,0)"];
     else if (tv >= 6) stops = ["rgba(255,255,255,0.96)", "rgba(191,239,255,0.92)", "rgba(63,168,255,0.62)", "rgba(42,107,255,0)"];
     else if (tv >= 4) stops = ["rgba(255,255,255,0.96)", "rgba(159,228,255,0.90)", "rgba(63,168,255,0.60)", "rgba(31,107,255,0)"];
     else if (tv === 3) stops = ["rgba(255,255,255,0.96)", "rgba(255,233,138,0.92)", "rgba(255,154,46,0.60)", "rgba(255,120,24,0)"];
+    else if (tv === 1) stops = ["rgba(255,255,255,0.98)", "rgba(205,244,255,0.94)", "rgba(78,176,255,0.68)", "rgba(46,116,255,0)"];
     else stops = ["rgba(255,255,255,0.96)", "rgba(255,213,92,0.92)", "rgba(255,130,30,0.60)", "rgba(255,110,20,0)"];
     ctx.save();
     for (var ei = 0; ei < engines.length; ei++) {
       var ex = lx(engines[ei][0]), ey = ly(engines[ei][1]);
+      var ew = halfW * (engines[ei][2] || 1);
       var elen = len * (ei === 0 ? 1 : 0.94 + Math.random() * 0.1);
       var fg = ctx.createLinearGradient(ex, ey, ex, ey + elen);
       fg.addColorStop(0, stops[0]); fg.addColorStop(0.26, stops[1]); fg.addColorStop(0.6, stops[2]); fg.addColorStop(1, stops[3]);
       // 外层柔焰
       ctx.fillStyle = tv >= 9 ? "rgba(255,233,138,0.24)" : "rgba(120,205,255,0.26)";
       ctx.beginPath();
-      ctx.moveTo(ex - halfW * 1.6, ey);
-      ctx.quadraticCurveTo(ex - halfW * 0.9, ey + elen * 0.75, ex, ey + elen * 1.18);
-      ctx.quadraticCurveTo(ex + halfW * 0.9, ey + elen * 0.75, ex + halfW * 1.6, ey);
+      ctx.moveTo(ex - ew * 1.6, ey);
+      ctx.quadraticCurveTo(ex - ew * 0.9, ey + elen * 0.75, ex, ey + elen * 1.18);
+      ctx.quadraticCurveTo(ex + ew * 0.9, ey + elen * 0.75, ex + ew * 1.6, ey);
       ctx.closePath(); ctx.fill();
       // 内焰
       ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.moveTo(ex - halfW, ey);
-      ctx.quadraticCurveTo(ex - halfW * 0.55, ey + elen * 0.6, ex, ey + elen);
-      ctx.quadraticCurveTo(ex + halfW * 0.55, ey + elen * 0.6, ex + halfW, ey);
+      ctx.moveTo(ex - ew, ey);
+      ctx.quadraticCurveTo(ex - ew * 0.55, ey + elen * 0.6, ex, ey + elen);
+      ctx.quadraticCurveTo(ex + ew * 0.55, ey + elen * 0.6, ex + ew, ey);
       ctx.closePath(); ctx.fill();
       // 白芯
       ctx.fillStyle = "rgba(255,255,255,0.86)";
       ctx.beginPath();
-      ctx.moveTo(ex - halfW * 0.42, ey);
-      ctx.quadraticCurveTo(ex - halfW * 0.18, ey + elen * 0.35, ex, ey + elen * 0.6);
-      ctx.quadraticCurveTo(ex + halfW * 0.18, ey + elen * 0.35, ex + halfW * 0.42, ey);
+      ctx.moveTo(ex - ew * 0.42, ey);
+      ctx.quadraticCurveTo(ex - ew * 0.18, ey + elen * 0.35, ex, ey + elen * 0.6);
+      ctx.quadraticCurveTo(ex + ew * 0.18, ey + elen * 0.35, ex + ew * 0.42, ey);
       ctx.closePath(); ctx.fill();
     }
     ctx.restore();
@@ -2498,7 +2502,7 @@
         this.thrustAcc += dt;
         while (this.thrustAcc > 0.03) {
           this.thrustAcc -= 0.03;
-          var thCols = shipTier >= 6 ? ["#bfefff", "#5fd0ff", "#ffffff"] : ["#ffd15c", "#ff8a3a"];
+          var thCols = (shipTier === 1 || shipTier >= 6) ? ["#bfefff", "#5fd0ff", "#ffffff"] : ["#ffd15c", "#ff8a3a"];
           // v2.4.5：喷口/侧推/稳姿粒子跟随 2× 飞船的新位置（喷口底 p.y+40、侧推口 p.x±68 / p.y-36、稳姿环半径 144）
           this.spawn(sp.x + (Math.random() - 0.5) * 56, sp.y + 40, { color: thCols[Math.floor(Math.random() * thCols.length)], speed: 170, life: 0.5, gravity: 60, angle: Math.PI / 2 + (Math.random() - 0.5) * 0.7, size: 8 });
         }
